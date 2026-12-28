@@ -50,19 +50,20 @@ func NewRootModel(client api.Client, repo types.RepoContext, initialViewer types
 	workflowsModel := views.NewWorkflowsModel(client)
 	logsModel := views.NewLogsModel()
 
-	prsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
-	issuesModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
-	workflowsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
-	logsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	initialHeight := 24 - HeaderHeight() - FooterHeight() - 2
+	prsModel.SetDimensions(80, initialHeight)
+	issuesModel.SetDimensions(80, initialHeight)
+	workflowsModel.SetDimensions(80, initialHeight)
+	logsModel.SetDimensions(80, initialHeight)
 
 	cmdBar := NewCommandBarModel()
 	cmdBar.SetWidth(80)
 
 	labelModal := views.NewLabelModal()
-	labelModal.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	labelModal.SetDimensions(80, initialHeight)
 
 	helpModal := views.NewHelpModal()
-	helpModal.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	helpModal.SetDimensions(80, initialHeight)
 
 	return RootModel{
 		Client:        client,
@@ -434,28 +435,31 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // ContentHeight calculates the vertical line budget available for child views.
 func (m RootModel) ContentHeight() int {
-	available := m.Height - HeaderHeight() - FooterHeight()
+	available := m.Height - HeaderHeight() - FooterHeight() - m.Theme.FrameBox.GetVerticalFrameSize()
 	if available < 1 {
 		return 1
 	}
 	return available
 }
 
-// View renders the complete composite screen: header, inner content, and footer.
+// View renders the complete composite screen: header, shortcuts, and active view.
 func (m RootModel) View() string {
-	header := RenderHeader(m.Repo, m.Viewer, m.ActiveView, m.Width, m.Theme)
-	footer := m.renderFooter(m.Client.GetRateLimit(), m.ErrMsg, m.Width, m.Theme)
+	header := m.renderHeader()
+	shortcuts := m.renderFooter(m.Width, m.Theme)
 
 	contentHeight := m.ContentHeight()
 
-	var innerContent string
+	var innerContent, pageNumber string
 	switch m.ActiveView {
 	case types.ViewPRs:
 		innerContent = m.PRsView.View()
+		pageNumber = m.PRsView.PageNumber()
 	case types.ViewIssues:
 		innerContent = m.IssuesView.View()
+		pageNumber = m.IssuesView.PageNumber()
 	case types.ViewWorkflows:
 		innerContent = m.WorkflowsView.View()
+		pageNumber = m.WorkflowsView.PageNumber()
 	case types.ViewJobLogs:
 		innerContent = m.LogsView.View()
 	}
@@ -463,21 +467,27 @@ func (m RootModel) View() string {
 	if m.picker != nil {
 		innerContent = m.picker.view(m.Width, contentHeight, m.Theme)
 	}
-	framedContent := lipgloss.Place(
-		m.Width,
-		contentHeight,
-		lipgloss.Left,
-		lipgloss.Top,
-		m.Theme.FrameBox.Render(innerContent),
-	)
-
+	innerWidth := max(1, m.Width-m.Theme.FrameBox.GetHorizontalFrameSize())
 	if m.LabelModal.Active() {
-		framedContent = m.LabelModal.RenderOverlay(m.Width, contentHeight)
+		innerContent = m.LabelModal.RenderOverlay(innerWidth, contentHeight)
 	} else if m.HelpModal.Active() {
-		framedContent = m.HelpModal.RenderOverlay(m.Width, contentHeight)
+		innerContent = m.HelpModal.RenderOverlay(innerWidth, contentHeight)
 	}
+	bodyHeight := contentHeight
+	if m.picker != nil || m.LabelModal.Active() || m.HelpModal.Active() || contentHeight < 2 {
+		pageNumber = ""
+	}
+	if pageNumber != "" {
+		bodyHeight--
+	}
+	body := lipgloss.NewStyle().MaxWidth(innerWidth).MaxHeight(bodyHeight).Render(innerContent)
+	body = lipgloss.Place(innerWidth, bodyHeight, lipgloss.Left, lipgloss.Top, body)
+	if pageNumber != "" {
+		body += "\n" + lipgloss.PlaceHorizontal(innerWidth, lipgloss.Right, m.Theme.KeyDesc.Render(pageNumber+" "))
+	}
+	framedContent := m.Theme.FrameBox.Render(body)
 
-	return lipgloss.JoinVertical(lipgloss.Top, header, framedContent, footer)
+	return lipgloss.JoinVertical(lipgloss.Top, header, shortcuts, framedContent)
 }
 
 func (m RootModel) cancelReads() {

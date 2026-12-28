@@ -52,6 +52,7 @@ type Viewer struct {
 
 // PageInfo holds cursor pagination metadata from GitHub GraphQL v4.
 type PageInfo struct {
+	TotalCount      int
 	HasNextPage     bool
 	EndCursor       string
 	HasPreviousPage bool

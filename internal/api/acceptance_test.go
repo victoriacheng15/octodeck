@@ -87,13 +87,13 @@ func TestWorkflowPagesAndLabels(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	runs, more, err := client.RunsPage(ctx, "abc", 30, 2)
-	if err != nil || !more || len(runs) != 1 || runs[0].ID != 77 {
-		t.Fatalf("runs %v %v %v", runs, more, err)
+	runs, total, err := client.RunsPage(ctx, "abc", 30, 2)
+	if err != nil || total != 61 || len(runs) != 1 || runs[0].ID != 77 {
+		t.Fatalf("runs %v %v %v", runs, total, err)
 	}
-	jobs, more, err := client.JobsPage(ctx, 77, 2)
-	if err != nil || more || len(jobs) != 1 || jobs[0].ID != 123 {
-		t.Fatalf("jobs %v %v %v", jobs, more, err)
+	jobs, total, err := client.JobsPage(ctx, 77, 2)
+	if err != nil || total != 31 || len(jobs) != 1 || jobs[0].ID != 123 {
+		t.Fatalf("jobs %v %v %v", jobs, total, err)
 	}
 	labels, current, err := client.ListLabels(ctx, 7)
 	if err != nil || len(labels) != 1 || labels[0] != "custom" || len(current) != 0 {

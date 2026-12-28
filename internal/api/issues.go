@@ -10,7 +10,8 @@ import (
 type issuesGraphQLResponse struct {
 	Repository struct {
 		Issues struct {
-			PageInfo struct {
+			TotalCount int `json:"totalCount"`
+			PageInfo   struct {
 				HasNextPage     bool   `json:"hasNextPage"`
 				HasPreviousPage bool   `json:"hasPreviousPage"`
 				StartCursor     string `json:"startCursor"`
@@ -75,6 +76,7 @@ func (c *GitHubClient) ListIssuesByLabel(ctx context.Context, cursor string, lim
 	query := `query ListIssues($owner: String!, $name: String!, $first: Int!, $after: String, $labels: [String!]) {
 		repository(owner: $owner, name: $name) {
 			issues(first: $first, after: $after, labels: $labels, states: [OPEN], orderBy: {field: CREATED_AT, direction: DESC}) {
+                totalCount
 				pageInfo {
 					hasNextPage
 					hasPreviousPage
@@ -138,6 +140,7 @@ func (c *GitHubClient) ListIssuesByLabel(ctx context.Context, cursor string, lim
 	}
 
 	pageInfo := types.PageInfo{
+		TotalCount:      resp.Repository.Issues.TotalCount,
 		HasNextPage:     resp.Repository.Issues.PageInfo.HasNextPage,
 		HasPreviousPage: resp.Repository.Issues.PageInfo.HasPreviousPage,
 		StartCursor:     resp.Repository.Issues.PageInfo.StartCursor,

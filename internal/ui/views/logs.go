@@ -202,7 +202,6 @@ func (m LogsModel) View() string {
 	}
 	hints := fmt.Sprintf(" (%d%%)", int(m.viewport.ScrollPercent()*100))
 	if m.Searching {
-		title = "/" + m.query + "▏"
 		hints = " Enter search • Esc cancel"
 	} else if m.query != "" {
 		hints = " No matches"
@@ -230,3 +229,5 @@ func (m *LogsModel) findMatches() {
 		m.viewport.SetYOffset(m.matches[0])
 	}
 }
+
+func (m LogsModel) SearchQuery() string { return m.query }

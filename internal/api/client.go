@@ -13,8 +13,8 @@ type Client interface {
 	ForRepo(types.RepoContext) Client
 	ListLabels(ctx context.Context, number int) ([]string, []string, error)
 	SetLabels(ctx context.Context, number int, labels []string) error
-	RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, bool, error)
-	JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, bool, error)
+	RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, int, error)
+	JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, int, error)
 	// ResolveViewer hydrates the current authenticated viewer's identity and Node ID.
 	ResolveViewer(ctx context.Context) (types.Viewer, error)
 

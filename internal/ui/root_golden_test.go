@@ -33,7 +33,7 @@ func TestRootModel_GoldenLayout(t *testing.T) {
 				"Title",
 				"Author",
 				":repo", ":pr", ":is", ":wf",
-				"w workflows", " reset ", "1 PRs", "2 Issues", "3 Workflows",
+				"w workflows", "Reset: ", "1 PRs", "2 Issues", "3 Workflows",
 				"API: 4950/5000",
 			},
 		},
@@ -69,7 +69,7 @@ func TestRootModel_GoldenLayout(t *testing.T) {
 			},
 		},
 		{
-			name:           "command bar active above footer shortcuts",
+			name:           "command bar active above shortcuts",
 			width:          80,
 			height:         24,
 			activeView:     types.ViewPRs,
@@ -88,8 +88,8 @@ func TestRootModel_GoldenLayout(t *testing.T) {
 			repo := types.RepoContext{Owner: "charmbracelet", Name: "bubbletea"}
 			viewer := types.Viewer{Login: "octocat"}
 			m := NewRootModel(api.NewMockClient(), repo, viewer)
-			m.Width = tt.width
-			m.Height = tt.height
+			resized, _ := m.Update(tea.WindowSizeMsg{Width: tt.width, Height: tt.height})
+			m = resized.(RootModel)
 			m.ActiveView = tt.activeView
 			if tt.activateCmdBar {
 				m.CommandBar.Activate()
@@ -117,6 +117,20 @@ func TestRootModel_GoldenLayout(t *testing.T) {
 			}
 
 			lines := strings.Split(rendered, "\n")
+			if lipgloss.Width(rendered) != tt.width {
+				t.Errorf("width %d, want %d", lipgloss.Width(rendered), tt.width)
+			}
+			if !strings.Contains(lines[0], "API: 4950/5000") || !strings.Contains(lines[1], "Reset: ") || strings.Contains(m.renderFooter(m.Width, m.Theme), "API:") {
+				t.Error("quota should appear on the top row")
+			}
+			if !strings.Contains(lines[HeaderHeight()+1], ":repo") || !strings.HasPrefix(lines[len(lines)-1], "└") {
+				t.Error("expected shortcuts below the header and the active panel at the bottom")
+			}
+			for _, idx := range []int{HeaderHeight(), HeaderHeight() + FooterHeight()} {
+				if !strings.HasPrefix(lines[idx], "┌") || !strings.HasSuffix(lines[idx], "┐") {
+					t.Errorf("missing border at %d: %q", idx, lines[idx])
+				}
+			}
 			if len(lines) != tt.height {
 				t.Errorf("rendered lines = %d, want exact terminal height %d", len(lines), tt.height)
 			}
@@ -128,11 +142,11 @@ func TestFooterQuickCommands(t *testing.T) {
 	m := NewRootModel(api.NewMockClient(), types.RepoContext{}, types.Viewer{})
 	for _, view := range []types.ViewState{types.ViewPRs, types.ViewIssues, types.ViewWorkflows, types.ViewJobLogs} {
 		m.ActiveView = view
-		footer := m.renderFooter(m.Client.GetRateLimit(), "", 80, m.Theme)
+		footer := m.renderFooter(80, m.Theme)
 		if lipgloss.Height(footer) != FooterHeight() || lipgloss.Width(footer) > 80 {
 			t.Fatalf("footer overflow: %q", footer)
 		}
-		for _, command := range []string{":repo", ":pr", ":is", ":wf", ": command", "/ Search", "? help", "q quit", " reset "} {
+		for _, command := range []string{":repo", ":pr", ":is", ":wf", ": command", "/ Search", "? help", "q quit"} {
 			if !strings.Contains(footer, command) {
 				t.Errorf("missing %s in %q", command, footer)
 			}
@@ -148,7 +162,7 @@ func TestFooterWhileTyping(t *testing.T) {
 		m := NewRootModel(api.NewMockClient(), types.RepoContext{}, types.Viewer{})
 		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 		m = next.(RootModel)
-		footer := m.renderFooter(m.Client.GetRateLimit(), "", 80, m.Theme)
+		footer := m.renderFooter(80, m.Theme)
 		if lipgloss.Height(footer) != FooterHeight() || lipgloss.Width(footer) > 80 {
 			t.Fatal(footer)
 		}
@@ -172,15 +186,31 @@ func TestFooterActionsByView(t *testing.T) {
 		{types.ViewJobLogs, "j/k scroll"},
 	} {
 		m.ActiveView = tt.view
-		footer := m.renderFooter(m.Client.GetRateLimit(), "", 80, m.Theme)
+		footer := m.renderFooter(80, m.Theme)
 		if !strings.Contains(footer, tt.actions) {
 			t.Errorf("missing %q in %q", tt.actions, footer)
 		}
 	}
 	m.ActiveView = types.ViewWorkflows
 	m.WorkflowsView, _ = m.WorkflowsView.Update(types.JobsLoadedMsg{})
-	footer := m.renderFooter(m.Client.GetRateLimit(), "", 80, m.Theme)
+	footer := m.renderFooter(80, m.Theme)
 	if strings.Contains(footer, ":rerun") || strings.Contains(footer, ":cancel") || lipgloss.Height(footer) != FooterHeight() {
 		t.Fatal(footer)
+	}
+}
+
+func TestFixedInputRow(t *testing.T) {
+	m := newTestRootModel()
+	idle := strings.Split(m.View(), "\n")
+	if !strings.Contains(idle[3], "/ Search…") {
+		t.Fatal(idle[3])
+	}
+	for _, key := range []string{"/", ":"} {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		next, _ = next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("test")})
+		lines := strings.Split(next.View(), "\n")
+		if len(lines) != 24 || !strings.Contains(lines[3], key+" test") || lines[2] != idle[2] || lines[4] != idle[4] || lines[9] != idle[9] || lines[10] != idle[10] {
+			t.Fatal(next.View())
+		}
 	}
 }

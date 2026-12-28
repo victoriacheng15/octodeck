@@ -30,14 +30,12 @@ func DefaultTheme() Theme {
 	text := lipgloss.Color("#cdd6f4")
 	subtext := lipgloss.Color("#a6adc8")
 	overlay := lipgloss.Color("#6c7086")
-	surface0 := lipgloss.Color("#313244")
+
 	base := lipgloss.Color("#1e1e2e")
 
 	return Theme{
 		BaseHeader: lipgloss.NewStyle().
-			Padding(0, 1).
-			Border(lipgloss.NormalBorder(), false, false, true, false).
-			BorderForeground(surface0),
+			Padding(0, 1),
 
 		RepoName: lipgloss.NewStyle().
 			Bold(true).
@@ -58,8 +56,8 @@ func DefaultTheme() Theme {
 
 		FooterBar: lipgloss.NewStyle().
 			Padding(0, 1).
-			Border(lipgloss.NormalBorder(), true, false, false, false).
-			BorderForeground(surface0),
+			Border(lipgloss.NormalBorder()).
+			BorderForeground(overlay),
 
 		KeyHint: lipgloss.NewStyle().
 			Bold(true).
@@ -72,7 +70,8 @@ func DefaultTheme() Theme {
 			Foreground(subtext),
 
 		FrameBox: lipgloss.NewStyle().
-			Padding(0, 1),
+			Border(lipgloss.NormalBorder()).
+			BorderForeground(blue),
 
 		ErrorBox: lipgloss.NewStyle().
 			Foreground(red).

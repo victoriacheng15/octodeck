@@ -96,12 +96,12 @@ func TestRootModel_ContentHeight(t *testing.T) {
 		{
 			name:           "standard 24-line terminal",
 			terminalHeight: 24,
-			expectedHeight: 18, // 24 - 2 (header) - 4 (footer)
+			expectedHeight: 13, // 24 - 4 header - 5 footer - 2 frame
 		},
 		{
 			name:           "tall 50-line terminal",
 			terminalHeight: 50,
-			expectedHeight: 44,
+			expectedHeight: 39,
 		},
 		{
 			name:           "too small terminal guards against negative height",

@@ -12,8 +12,8 @@ type MockClient struct {
 	CheckRepositoryFn   func(context.Context, types.RepoContext) error
 	ListIssuesByLabelFn func(context.Context, string, int, string) ([]types.Issue, types.PageInfo, error)
 	ListRepositoriesFn  func(context.Context, int) (RepositoryPage, error)
-	RunsPageFn          func(context.Context, string, int, int) ([]types.WorkflowRun, bool, error)
-	JobsPageFn          func(context.Context, int64, int) ([]types.Job, bool, error)
+	RunsPageFn          func(context.Context, string, int, int) ([]types.WorkflowRun, int, error)
+	JobsPageFn          func(context.Context, int64, int) ([]types.Job, int, error)
 	ListLabelsFn        func(context.Context, int) ([]string, []string, error)
 	SetLabelsFn         func(context.Context, int, []string) error
 	ViewerFn            func(ctx context.Context) (types.Viewer, error)
@@ -237,20 +237,20 @@ func (m *MockClient) ForRepo(repo types.RepoContext) Client {
 	return &scoped
 }
 
-func (m *MockClient) RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, bool, error) {
+func (m *MockClient) RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, int, error) {
 	if m.RunsPageFn != nil {
 		return m.RunsPageFn(ctx, sha, limit, page)
 	}
 	runs, err := m.ListWorkflowRuns(ctx, sha, limit)
-	return runs, false, err
+	return runs, len(runs), err
 }
 
-func (m *MockClient) JobsPage(ctx context.Context, id int64, page int) ([]types.Job, bool, error) {
+func (m *MockClient) JobsPage(ctx context.Context, id int64, page int) ([]types.Job, int, error) {
 	if m.JobsPageFn != nil {
 		return m.JobsPageFn(ctx, id, page)
 	}
 	jobs, err := m.ListWorkflowJobs(ctx, id)
-	return jobs, false, err
+	return jobs, len(jobs), err
 }
 
 func (m *MockClient) ListLabels(ctx context.Context, number int) ([]string, []string, error) {

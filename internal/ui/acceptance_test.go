@@ -21,17 +21,17 @@ func TestTablePagesAndReturnPath(t *testing.T) {
 	client.ListIssuesFn = func(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error) {
 		return []types.Issue{{Title: "issue " + cursor}}, types.PageInfo{EndCursor: "second", HasNextPage: cursor == ""}, nil
 	}
-	client.RunsPageFn = func(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, bool, error) {
+	client.RunsPageFn = func(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, int, error) {
 		if sha != "abc" {
 			t.Errorf("lost SHA %q", sha)
 		}
-		return []types.WorkflowRun{{ID: int64(page), Name: "Build"}}, page == 1, nil
+		return []types.WorkflowRun{{ID: int64(page), Name: "Build"}}, 31, nil
 	}
-	client.JobsPageFn = func(ctx context.Context, id int64, page int) ([]types.Job, bool, error) {
+	client.JobsPageFn = func(ctx context.Context, id int64, page int) ([]types.Job, int, error) {
 		if id != 2 {
 			t.Errorf("wrong run %d", id)
 		}
-		return []types.Job{{ID: int64(page), Name: "test"}}, page == 1, nil
+		return []types.Job{{ID: int64(page), Name: "test"}}, 31, nil
 	}
 	client.GetJobLogsFn = func(context.Context, int64, int64) (string, error) { return "error 123\nok\nERROR 123", nil }
 	m := NewRootModel(client, types.RepoContext{}, types.Viewer{})

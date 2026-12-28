@@ -222,7 +222,7 @@ func (m LabelModal) RenderOverlay(width, height int) string {
 	var lines []string
 	lines = append(lines, titleStyle.Render(titleText))
 	if m.Searching {
-		lines = append(lines, "/ "+m.query+"▏", hintStyle.Render("↑↓ move • Enter toggle • Esc clear"))
+		lines = append(lines, hintStyle.Render("↑↓ move • Enter toggle • Esc clear"))
 	} else if m.query != "" {
 		lines = append(lines, "/ "+m.query, hintStyle.Render("Space: toggle • s: save • Esc: clear"))
 	} else {
@@ -299,3 +299,5 @@ func (m *LabelModal) SetLabels(available, selected []string) {
 	sort.Strings(m.labels)
 	m.filter()
 }
+
+func (m LabelModal) SearchQuery() string { return m.query }
