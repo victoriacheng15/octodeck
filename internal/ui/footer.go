@@ -19,9 +19,9 @@ func (m RootModel) renderFooter(width int, theme Theme) string {
 	var actions string
 	switch m.ActiveView {
 	case types.ViewIssues:
-		actions = ":assign  :labels  :close  /label:bug"
+		actions = ":assign  :labels  :close  /label:bug  Enter details"
 	case types.ViewPRs:
-		actions = ":assign  :labels  :approve  :close  :co"
+		actions = ":assign  :labels  :approve  :close  :co  Enter details"
 		shortcuts = append(shortcuts, hint("w", "workflows"))
 	case types.ViewWorkflows:
 		if m.WorkflowsView.Level() == views.LevelJobs {
@@ -36,6 +36,10 @@ func (m RootModel) renderFooter(width int, theme Theme) string {
 		shortcuts = append(shortcuts, hint("n/N", "matches"), hint("Esc", "back"))
 	}
 	shortcuts = append(shortcuts, hint("?", "help"), hint("q", "quit"))
+	if m.detail != nil {
+		actions = "o open in browser  Esc back  r reload"
+		shortcuts = []string{hint("j/k", "scroll"), hint("g/G", "top/bottom"), hint("?", "help"), hint("q", "quit")}
+	}
 	if m.LabelModal.Active() {
 		actions = "Space toggle  s save  Esc close"
 		if m.LabelModal.Searching {
