@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
@@ -56,7 +57,7 @@ func (m PRsModel) Init() tea.Cmd {
 func (m PRsModel) FetchPRs(cursor string) tea.Cmd {
 	ctx := m.Start()
 	return func() tea.Msg {
-		prs, pageInfo, err := m.client.ListPullRequests(ctx, cursor, 30)
+		prs, pageInfo, err := m.client.ListPullRequests(ctx, cursor, tablePageSize)
 		return types.PRsLoadedMsg{
 			Ctx:      ctx,
 			Cursor:   cursor,
@@ -72,7 +73,7 @@ func (m *PRsModel) SetDimensions(width, height int) {
 	m.width = width
 	m.height = height
 
-	// Available width inside FrameBox (padding: 1 left, 1 right => 2 chars)
+	// Reserve the two vertical frame borders.
 	availableWidth := width - 2
 	if availableWidth < 60 {
 		availableWidth = 60
@@ -88,6 +89,7 @@ func (m *PRsModel) SetDimensions(width, height int) {
 
 	numWidth := 6
 	reviewWidth := 16
+	// The table counts ANSI color codes when truncating cells.
 	ciWidth := 16
 
 	remaining := usableWidth - numWidth - reviewWidth - ciWidth
@@ -96,8 +98,8 @@ func (m *PRsModel) SetDimensions(width, height int) {
 	}
 
 	authorWidth := remaining * 25 / 100
-	if authorWidth < 12 {
-		authorWidth = 12
+	if authorWidth < 8 {
+		authorWidth = 8
 	} else if authorWidth > 20 {
 		authorWidth = 20
 	}
@@ -115,8 +117,8 @@ func (m *PRsModel) SetDimensions(width, height int) {
 		{Title: "CI", Width: ciWidth},
 	})
 
-	m.table.SetWidth(availableWidth)
-	m.table.SetHeight(height - 1)
+	m.table.SetWidth(availableWidth - 1)
+	m.table.SetHeight(max(2, height-2))
 }
 
 // Update handles table navigation, pagination keystrokes, and loaded events.
@@ -143,7 +145,7 @@ func (m PRsModel) Update(msg tea.Msg) (PRsModel, tea.Cmd) {
 		for _, pr := range m.prs {
 			rows = append(rows, table.Row{
 				"#" + strconv.Itoa(pr.Number),
-				pr.Title,
+				strings.Join(strings.Fields(StripANSI(pr.Title)), " "),
 				pr.Author,
 				RenderReviewDecision(pr.ReviewDecision),
 				RenderCIStatus(pr.StatusCheckRollup),

@@ -1,13 +1,17 @@
 package views
 
+import "fmt"
 import "github.com/victoriacheng15/octodeck/internal/types"
 
 // cursorPages records the "after" value for each visited GraphQL page.
 // Commit a change only after a successful response so retries stay on the
 // last displayed page.
+const tablePageSize = 25
+
 type cursorPages struct {
-	history []string
-	next    string
+	totalCount int
+	history    []string
+	next       string
 }
 
 func (p cursorPages) Cursor() string {
@@ -33,6 +37,7 @@ func (p cursorPages) adjacent(key string) (string, bool) {
 }
 
 func (p *cursorPages) commit(cursor string, info types.PageInfo) bool {
+	p.totalCount = info.TotalCount
 	p.next = ""
 	if info.HasNextPage {
 		p.next = info.EndCursor
@@ -50,4 +55,10 @@ func (p *cursorPages) commit(cursor string, info types.PageInfo) bool {
 		p.history = append(p.history, cursor)
 	}
 	return true
+}
+
+func (p cursorPages) PageNumber() string {
+	current := len(p.history) + 1
+	total := (p.totalCount + tablePageSize - 1) / tablePageSize
+	return fmt.Sprintf("%d/%d", current, max(current, total))
 }

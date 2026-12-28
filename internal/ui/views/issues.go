@@ -68,7 +68,7 @@ func (m *IssuesModel) FilterLabel(label string) tea.Cmd {
 func (m IssuesModel) FetchIssues(cursor string) tea.Cmd {
 	ctx := m.Start()
 	return func() tea.Msg {
-		issues, pageInfo, err := m.client.ListIssuesByLabel(ctx, cursor, 30, m.LabelFilter)
+		issues, pageInfo, err := m.client.ListIssuesByLabel(ctx, cursor, tablePageSize, m.LabelFilter)
 		return types.IssuesLoadedMsg{
 			Ctx:      ctx,
 			Cursor:   cursor,
@@ -84,7 +84,7 @@ func (m *IssuesModel) SetDimensions(width, height int) {
 	m.width = width
 	m.height = height
 
-	// Available width inside FrameBox (padding: 1 left, 1 right => 2 chars)
+	// Reserve the two vertical frame borders.
 	availableWidth := width - 2
 	if availableWidth < 60 {
 		availableWidth = 60
@@ -135,8 +135,8 @@ func (m *IssuesModel) SetDimensions(width, height int) {
 		{Title: "Assignees", Width: assigneesWidth},
 	})
 
-	m.table.SetWidth(availableWidth)
-	m.table.SetHeight(height - 1)
+	m.table.SetWidth(availableWidth - 1)
+	m.table.SetHeight(max(2, height-2))
 }
 
 // Update handles table navigation, pagination keystrokes, and loaded events.

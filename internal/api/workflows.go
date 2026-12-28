@@ -49,10 +49,10 @@ func (c *GitHubClient) ListWorkflowRuns(ctx context.Context, commitSHA string, l
 	return result, err
 }
 
-func (c *GitHubClient) RunsPage(ctx context.Context, commitSHA string, limit, page int) ([]types.WorkflowRun, bool, error) {
+func (c *GitHubClient) RunsPage(ctx context.Context, commitSHA string, limit, page int) ([]types.WorkflowRun, int, error) {
 	select {
 	case <-ctx.Done():
-		return nil, false, ctx.Err()
+		return nil, 0, ctx.Err()
 	default:
 	}
 
@@ -67,16 +67,16 @@ func (c *GitHubClient) RunsPage(ctx context.Context, commitSHA string, limit, pa
 	}
 
 	type runPage struct {
-		runs []types.WorkflowRun
-		more bool
+		runs  []types.WorkflowRun
+		total int
 	}
 	if cached, ok := c.cache.Get(path); ok {
 		result := cached.(runPage)
-		return result.runs, result.more, nil
+		return result.runs, result.total, nil
 	}
 	var resp workflowRunsRESTResponse
 	if err := c.rest.DoWithContext(ctx, http.MethodGet, path, nil, &resp); err != nil {
-		return nil, false, fmt.Errorf("failed to list workflow runs: %w", err)
+		return nil, 0, fmt.Errorf("failed to list workflow runs: %w", err)
 	}
 
 	var runs []types.WorkflowRun
@@ -92,9 +92,8 @@ func (c *GitHubClient) RunsPage(ctx context.Context, commitSHA string, limit, pa
 		})
 	}
 
-	more := page*limit < resp.Total
-	c.cache.Set(path, runPage{runs, more}, 0)
-	return runs, more, nil
+	c.cache.Set(path, runPage{runs, resp.Total}, 0)
+	return runs, resp.Total, nil
 }
 
 // ListWorkflowJobs queries individual jobs for a workflow run.
@@ -103,10 +102,10 @@ func (c *GitHubClient) ListWorkflowJobs(ctx context.Context, runID int64) ([]typ
 	return result, err
 }
 
-func (c *GitHubClient) JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, bool, error) {
+func (c *GitHubClient) JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, int, error) {
 	select {
 	case <-ctx.Done():
-		return nil, false, ctx.Err()
+		return nil, 0, ctx.Err()
 	default:
 	}
 
@@ -114,10 +113,9 @@ func (c *GitHubClient) JobsPage(ctx context.Context, runID int64, page int) ([]t
 	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/jobs?per_page=30&page=%d", repo.Owner, repo.Name, runID, page)
 	var resp workflowJobsRESTResponse
 	if err := c.rest.DoWithContext(ctx, http.MethodGet, path, nil, &resp); err != nil {
-		return nil, false, fmt.Errorf("failed to list workflow jobs: %w", err)
+		return nil, 0, fmt.Errorf("failed to list workflow jobs: %w", err)
 	}
 
-	limit := 30
 	var jobs []types.Job
 	for _, j := range resp.Jobs {
 		var steps []types.JobStep
@@ -138,7 +136,7 @@ func (c *GitHubClient) JobsPage(ctx context.Context, runID int64, page int) ([]t
 		})
 	}
 
-	return jobs, page*limit < resp.Total, nil
+	return jobs, resp.Total, nil
 }
 
 // GetJobLogs fetches plain-text logs for a job, capped at maxBytes.

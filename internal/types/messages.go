@@ -27,12 +27,12 @@ type IssuesLoadedMsg struct {
 
 // WorkflowsLoadedMsg carries workflow runs, optionally filtered by commit SHA.
 type WorkflowsLoadedMsg struct {
-	Ctx       context.Context
-	Page      int
-	HasNext   bool
-	Runs      []WorkflowRun
-	CommitSHA string
-	Err       error
+	Ctx        context.Context
+	Page       int
+	TotalCount int
+	Runs       []WorkflowRun
+	CommitSHA  string
+	Err        error
 }
 
 // FilterWorkflowsMsg requests navigating to Workflows filtered by commit SHA.
@@ -49,12 +49,12 @@ type OpenJobLogsMsg struct {
 
 // JobsLoadedMsg carries the jobs belonging to a workflow run.
 type JobsLoadedMsg struct {
-	Ctx     context.Context
-	Page    int
-	HasNext bool
-	RunID   int64
-	Jobs    []Job
-	Err     error
+	Ctx        context.Context
+	Page       int
+	TotalCount int
+	RunID      int64
+	Jobs       []Job
+	Err        error
 }
 
 // LogsLoadedMsg delivers plain-text job logs for display in the viewport.

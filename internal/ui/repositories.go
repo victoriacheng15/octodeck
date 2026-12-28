@@ -166,9 +166,6 @@ func (p repoPicker) view(width, height int, theme Theme) string {
 		title += " • More available"
 	}
 	lines := []string{theme.RepoName.Render(title)}
-	if p.searching {
-		lines = append(lines, "/ "+p.query+"▏")
-	}
 	if p.err != nil {
 		lines = append(lines, p.err.Error(), "Press r to retry")
 	}

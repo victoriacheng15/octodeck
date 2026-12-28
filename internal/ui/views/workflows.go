@@ -30,7 +30,7 @@ type WorkflowsModel struct {
 	jobs               []types.Job
 	selectedRun        types.WorkflowRun
 	runPage, jobPage   int
-	moreRuns, moreJobs bool
+	runTotal, jobTotal int
 	commitSHA          string
 	prNumber           int
 	loading            bool
@@ -92,14 +92,14 @@ func (m WorkflowsModel) FetchRuns(commitSHA string) tea.Cmd {
 func (m WorkflowsModel) fetchRunsPage(commitSHA string, page int) tea.Cmd {
 	ctx := m.Start()
 	return func() tea.Msg {
-		runs, more, err := m.client.RunsPage(ctx, commitSHA, 30, page)
+		runs, total, err := m.client.RunsPage(ctx, commitSHA, workflowPageSize, page)
 		return types.WorkflowsLoadedMsg{
-			Ctx:       ctx,
-			Page:      page,
-			HasNext:   more,
-			Runs:      runs,
-			CommitSHA: commitSHA,
-			Err:       err,
+			Ctx:        ctx,
+			Page:       page,
+			TotalCount: total,
+			Runs:       runs,
+			CommitSHA:  commitSHA,
+			Err:        err,
 		}
 	}
 }
@@ -112,14 +112,14 @@ func (m WorkflowsModel) FetchJobs(runID int64) tea.Cmd {
 func (m WorkflowsModel) fetchJobsPage(runID int64, page int) tea.Cmd {
 	ctx := m.Start()
 	return func() tea.Msg {
-		jobs, more, err := m.client.JobsPage(ctx, runID, page)
+		jobs, total, err := m.client.JobsPage(ctx, runID, page)
 		return types.JobsLoadedMsg{
-			Ctx:     ctx,
-			Page:    page,
-			HasNext: more,
-			RunID:   runID,
-			Jobs:    jobs,
-			Err:     err,
+			Ctx:        ctx,
+			Page:       page,
+			TotalCount: total,
+			RunID:      runID,
+			Jobs:       jobs,
+			Err:        err,
 		}
 	}
 }
@@ -127,7 +127,7 @@ func (m WorkflowsModel) fetchJobsPage(runID int64, page int) tea.Cmd {
 // SetFilter applies a commit SHA and optional PR number filter.
 func (m *WorkflowsModel) SetFilter(commitSHA string, prNumber int) {
 	m.runPage = 1
-	m.moreRuns = false
+	m.runTotal = 0
 	m.err = nil
 	m.runsTable.SetCursor(0)
 	m.runs = nil
@@ -189,6 +189,9 @@ func (m *WorkflowsModel) SetDimensions(width, height int) {
 	statusWidth := 16
 	branchWidth := 14
 	commitWidth := 9
+	if runsUsable < 76 {
+		eventWidth, statusWidth, branchWidth, commitWidth = 8, 11, 9, 7
+	}
 	fixedRuns := idWidth + eventWidth + statusWidth + branchWidth + commitWidth
 	nameWidth := runsUsable - fixedRuns
 	if nameWidth < 15 {
@@ -203,8 +206,8 @@ func (m *WorkflowsModel) SetDimensions(width, height int) {
 		{Title: "Branch", Width: branchWidth},
 		{Title: "Commit", Width: commitWidth},
 	})
-	m.runsTable.SetWidth(availableWidth)
-	m.runsTable.SetHeight(height - 2)
+	m.runsTable.SetWidth(availableWidth - 1)
+	m.runsTable.SetHeight(max(2, height-3))
 
 	// 2. Jobs Table: 4 columns => 12 char overhead
 	jobsCols := 4
@@ -229,8 +232,8 @@ func (m *WorkflowsModel) SetDimensions(width, height int) {
 		{Title: "Status", Width: jobStatusWidth},
 		{Title: "Steps", Width: stepsWidth},
 	})
-	m.jobsTable.SetWidth(availableWidth)
-	m.jobsTable.SetHeight(height - 2)
+	m.jobsTable.SetWidth(availableWidth - 1)
+	m.jobsTable.SetHeight(max(2, height-3))
 }
 
 // Update processes table keystrokes and loaded data events.
@@ -250,7 +253,7 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			m.runsTable.SetCursor(0)
 		}
 		m.runPage = max(1, msg.Page)
-		m.moreRuns = msg.HasNext
+		m.runTotal = msg.TotalCount
 		m.runs = msg.Runs
 		m.commitSHA = msg.CommitSHA
 
@@ -289,7 +292,7 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			m.jobsTable.SetCursor(0)
 		}
 		m.jobPage = max(1, msg.Page)
-		m.moreJobs = msg.HasNext
+		m.jobTotal = msg.TotalCount
 		m.jobs = msg.Jobs
 		m.level = LevelJobs
 
@@ -314,9 +317,9 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			if m.loading {
 				return m, nil
 			}
-			page, more := m.runPage, m.moreRuns
+			page, more := m.runPage, m.runPage*workflowPageSize < m.runTotal
 			if m.level == LevelJobs {
-				page, more = m.jobPage, m.moreJobs
+				page, more = m.jobPage, m.jobPage*workflowPageSize < m.jobTotal
 			}
 			if msg.String() == "[" && page > 1 {
 				page--
@@ -475,4 +478,14 @@ func (m WorkflowsModel) Reload() tea.Cmd {
 		return m.FetchJobs(m.selectedRun.ID)
 	}
 	return m.FetchRuns(m.commitSHA)
+}
+
+const workflowPageSize = 30
+
+func (m WorkflowsModel) PageNumber() string {
+	page, total := m.runPage, m.runTotal
+	if m.level == LevelJobs {
+		page, total = m.jobPage, m.jobTotal
+	}
+	return fmt.Sprintf("%d/%d", page, max(page, (total+workflowPageSize-1)/workflowPageSize))
 }

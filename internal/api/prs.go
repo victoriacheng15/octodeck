@@ -10,7 +10,8 @@ import (
 type prsGraphQLResponse struct {
 	Repository struct {
 		PullRequests struct {
-			PageInfo struct {
+			TotalCount int `json:"totalCount"`
+			PageInfo   struct {
 				HasNextPage     bool   `json:"hasNextPage"`
 				HasPreviousPage bool   `json:"hasPreviousPage"`
 				StartCursor     string `json:"startCursor"`
@@ -73,6 +74,7 @@ func (c *GitHubClient) ListPullRequests(ctx context.Context, cursor string, limi
 	query := `query ListPRs($owner: String!, $name: String!, $first: Int!, $after: String) {
 		repository(owner: $owner, name: $name) {
 			pullRequests(first: $first, after: $after, states: [OPEN], orderBy: {field: CREATED_AT, direction: DESC}) {
+                totalCount
 				pageInfo {
 					hasNextPage
 					hasPreviousPage
@@ -143,6 +145,7 @@ func (c *GitHubClient) ListPullRequests(ctx context.Context, cursor string, limi
 	}
 
 	pageInfo := types.PageInfo{
+		TotalCount:      resp.Repository.PullRequests.TotalCount,
 		HasNextPage:     resp.Repository.PullRequests.PageInfo.HasNextPage,
 		HasPreviousPage: resp.Repository.PullRequests.PageInfo.HasPreviousPage,
 		StartCursor:     resp.Repository.PullRequests.PageInfo.StartCursor,
