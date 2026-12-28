@@ -23,11 +23,11 @@ func (m RootModel) handleMutationResult(msg types.MutationResultMsg) (RootModel,
 
 	switch m.ActiveView {
 	case types.ViewPRs:
-		return m, m.PRsView.FetchPRs("")
+		return m, m.PRsView.FetchPRs(m.PRsView.Cursor())
 	case types.ViewIssues:
-		return m, m.IssuesView.FetchIssues("")
+		return m, m.IssuesView.FetchIssues(m.IssuesView.Cursor())
 	case types.ViewWorkflows:
-		return m, m.WorkflowsView.FetchRuns(m.WorkflowsView.CommitSHA())
+		return m, m.WorkflowsView.Reload()
 	default:
 		return m, nil
 	}
@@ -155,6 +155,7 @@ func (m *RootModel) executeAssignSelfPR() tea.Cmd {
 	if m.Viewer.ID == "" {
 		return func() tea.Msg {
 			return types.MutationResultMsg{
+				Repo:      m.Repo,
 				Operation: "assign",
 				Success:   false,
 				Err:       errors.New("viewer identity not hydrated; cannot assign self"),
@@ -168,6 +169,7 @@ func (m *RootModel) executeAssignSelfPR() tea.Cmd {
 	return func() tea.Msg {
 		err := client.AssignToSelf(context.Background(), pr.ID, viewerID)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "assign",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Assigned @%s to PR #%d", viewerLogin, pr.Number),
@@ -185,6 +187,7 @@ func (m *RootModel) executeApprovePR() tea.Cmd {
 	return func() tea.Msg {
 		err := client.ApprovePullRequest(context.Background(), pr.ID)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "approve",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Approved PR #%d", pr.Number),
@@ -202,6 +205,7 @@ func (m *RootModel) executeClosePR() tea.Cmd {
 	return func() tea.Msg {
 		err := client.CloseItem(context.Background(), pr.ID, true)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "close",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Closed PR #%d", pr.Number),
@@ -235,6 +239,7 @@ func (m *RootModel) executeCheckoutPR(arg string) tea.Cmd {
 	return func() tea.Msg {
 		err := git.CheckoutPR(context.Background(), owner, name, prNumber)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "checkout",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Checked out PR #%d", prNumber),
@@ -259,6 +264,7 @@ func (m *RootModel) executeAssignSelfIssue() tea.Cmd {
 	if m.Viewer.ID == "" {
 		return func() tea.Msg {
 			return types.MutationResultMsg{
+				Repo:      m.Repo,
 				Operation: "assign",
 				Success:   false,
 				Err:       errors.New("viewer identity not hydrated; cannot assign self"),
@@ -272,6 +278,7 @@ func (m *RootModel) executeAssignSelfIssue() tea.Cmd {
 	return func() tea.Msg {
 		err := client.AssignToSelf(context.Background(), issue.ID, viewerID)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "assign",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Assigned @%s to Issue #%d", viewerLogin, issue.Number),
@@ -289,6 +296,7 @@ func (m *RootModel) executeCloseIssue() tea.Cmd {
 	return func() tea.Msg {
 		err := client.CloseItem(context.Background(), issue.ID, false)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "close",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Closed Issue #%d", issue.Number),
@@ -315,6 +323,7 @@ func (m *RootModel) executeRerunJobs() tea.Cmd {
 	return func() tea.Msg {
 		err := client.RerunFailedJobs(context.Background(), runID)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "rerun",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Triggered rerun for workflow run #%d", runID),
@@ -333,6 +342,7 @@ func (m *RootModel) executeCancelWorkflowRun() tea.Cmd {
 	return func() tea.Msg {
 		err := client.CancelWorkflowRun(context.Background(), runID)
 		return types.MutationResultMsg{
+			Repo:      m.Repo,
 			Operation: "cancel",
 			Success:   err == nil,
 			Message:   fmt.Sprintf("Cancelled workflow run #%d", runID),

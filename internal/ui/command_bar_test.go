@@ -73,7 +73,7 @@ func TestParseCommand(t *testing.T) {
 		{
 			name:  "switch repo happy path",
 			input: ":repo charmbracelet/bubbletea",
-			expectedMsg: types.RepoSwitchedMsg{
+			expectedMsg: checkRepository{
 				Repo: types.RepoContext{
 					Owner: "charmbracelet",
 					Name:  "bubbletea",
@@ -84,7 +84,7 @@ func TestParseCommand(t *testing.T) {
 		{
 			name:  "switch repo alias :r",
 			input: ":r cli/go-gh",
-			expectedMsg: types.RepoSwitchedMsg{
+			expectedMsg: checkRepository{
 				Repo: types.RepoContext{
 					Owner: "cli",
 					Name:  "go-gh",
@@ -93,11 +93,9 @@ func TestParseCommand(t *testing.T) {
 			},
 		},
 		{
-			name:  "switch repo missing argument",
-			input: ":repo",
-			checkErr: func(err error) bool {
-				return err != nil
-			},
+			name:        "open repository picker",
+			input:       ":repo",
+			expectedMsg: openRepositories{},
 		},
 		{
 			name:  "switch repo invalid format",

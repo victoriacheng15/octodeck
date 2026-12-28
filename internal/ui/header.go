@@ -26,11 +26,14 @@ func RenderHeader(repo types.RepoContext, viewer types.Viewer, activeView types.
 		state types.ViewState
 		label string
 	}{
-		{types.ViewPRs, "PRs"},
-		{types.ViewIssues, "Issues"},
-		{types.ViewWorkflows, "Workflows"},
+		{types.ViewPRs, "1 PRs"},
+		{types.ViewIssues, "2 Issues"},
+		{types.ViewWorkflows, "3 Workflows"},
 	}
 
+	if activeView == types.ViewJobLogs {
+		activeView = types.ViewWorkflows
+	}
 	var renderedTabs []string
 	for _, t := range tabs {
 		if t.state == activeView {

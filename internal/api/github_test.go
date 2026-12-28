@@ -179,3 +179,12 @@ func TestGitHubClient_RateLimitTracking(t *testing.T) {
 		})
 	}
 }
+
+func TestReadLogTail(t *testing.T) {
+	for input, want := range map[string]string{"": "", "abc": "abc", "abcd": "abcd", "abcde": "bcde", "abcdefgh": "efgh", "abcdefghijk": "hijk"} {
+		got, err := readLogTail(strings.NewReader(input), 4)
+		if err != nil || got != want {
+			t.Errorf("tail(%q) = %q, %v, want %q", input, got, err, want)
+		}
+	}
+}

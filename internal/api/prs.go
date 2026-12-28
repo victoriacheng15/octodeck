@@ -59,7 +59,8 @@ func (c *GitHubClient) ListPullRequests(ctx context.Context, cursor string, limi
 		limit = 25
 	}
 
-	cacheKey := fmt.Sprintf("prs:%s:%s:%s:%d", c.repo.Owner, c.repo.Name, cursor, limit)
+	repo := c.repository()
+	cacheKey := fmt.Sprintf("prs:%s:%s:%s:%d", repo.Owner, repo.Name, cursor, limit)
 	if cached, ok := c.cache.Get(cacheKey); ok {
 		if res, ok := cached.(struct {
 			PRs      []types.PullRequest
@@ -103,8 +104,8 @@ func (c *GitHubClient) ListPullRequests(ctx context.Context, cursor string, limi
 	}`
 
 	vars := map[string]interface{}{
-		"owner": c.repo.Owner,
-		"name":  c.repo.Name,
+		"owner": repo.Owner,
+		"name":  repo.Name,
 		"first": limit,
 	}
 	if cursor != "" {

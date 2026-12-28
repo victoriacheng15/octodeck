@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/auth"
 	ghconfig "github.com/cli/go-gh/v2/pkg/config"
@@ -32,7 +33,7 @@ func ResolveHost(host string) string {
 func CheckAuth(host string) (string, error) {
 	targetHost := ResolveHost(host)
 	token, _ := auth.TokenForHost(targetHost)
-	if token != "" {
+	if strings.TrimSpace(token) != "" {
 		return token, nil
 	}
 	return "", fmt.Errorf("no GitHub authentication found for host %q.\n\nTo authenticate, run:\n  gh auth login\n\nAlternatively, export a personal access token:\n  export GH_TOKEN=\"<your_token>\"", targetHost)
@@ -49,12 +50,12 @@ func ResolveOptimisticUser(host string) string {
 	return user
 }
 
-// ResolveRepo determines the target repository context from flag or local git remotes.
-func ResolveRepo(repoFlag string) (types.RepoContext, error) {
-	if repoFlag != "" {
-		r, err := repository.Parse(repoFlag)
+// ResolveRepo determines the target repository context from a repository name or local git remotes.
+func ResolveRepo(target string) (types.RepoContext, error) {
+	if target != "" {
+		r, err := repository.Parse(target)
 		if err != nil {
-			return types.RepoContext{}, fmt.Errorf("invalid repository %q: %w", repoFlag, err)
+			return types.RepoContext{}, fmt.Errorf("invalid repository %q: %w", target, err)
 		}
 		return types.RepoContext{
 			Owner: r.Owner,
@@ -89,8 +90,10 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	viewer := types.Viewer{
-		Login: ResolveOptimisticUser(targetHost),
+	viewer := types.Viewer{}
+	_, source := auth.TokenFromEnvOrConfig(targetHost)
+	if !strings.HasSuffix(source, "_TOKEN") {
+		viewer.Login = ResolveOptimisticUser(targetHost)
 	}
 
 	return Config{

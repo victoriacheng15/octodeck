@@ -1,7 +1,6 @@
 package views
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
@@ -22,19 +21,22 @@ const (
 
 // WorkflowsModel manages Actions workflow runs and jobs drill-down.
 type WorkflowsModel struct {
-	client      api.Client
-	runsTable   table.Model
-	jobsTable   table.Model
-	level       WorkflowLevel
-	runs        []types.WorkflowRun
-	jobs        []types.Job
-	selectedRun types.WorkflowRun
-	commitSHA   string
-	prNumber    int
-	loading     bool
-	err         error
-	width       int
-	height      int
+	*Request
+	client             api.Client
+	runsTable          table.Model
+	jobsTable          table.Model
+	level              WorkflowLevel
+	runs               []types.WorkflowRun
+	jobs               []types.Job
+	selectedRun        types.WorkflowRun
+	runPage, jobPage   int
+	moreRuns, moreJobs bool
+	commitSHA          string
+	prNumber           int
+	loading            bool
+	err                error
+	width              int
+	height             int
 }
 
 // NewWorkflowsModel constructs a new WorkflowsModel initialized with Catppuccin tables.
@@ -66,6 +68,9 @@ func NewWorkflowsModel(client api.Client) WorkflowsModel {
 	jt.SetStyles(DefaultTableStyles())
 
 	return WorkflowsModel{
+		Request:   &Request{},
+		runPage:   1,
+		jobPage:   1,
 		client:    client,
 		runsTable: rt,
 		jobsTable: jt,
@@ -81,9 +86,17 @@ func (m WorkflowsModel) Init() tea.Cmd {
 
 // FetchRuns queries workflow runs, optionally filtered by commit SHA.
 func (m WorkflowsModel) FetchRuns(commitSHA string) tea.Cmd {
+	return m.fetchRunsPage(commitSHA, m.runPage)
+}
+
+func (m WorkflowsModel) fetchRunsPage(commitSHA string, page int) tea.Cmd {
+	ctx := m.Start()
 	return func() tea.Msg {
-		runs, err := m.client.ListWorkflowRuns(context.Background(), commitSHA, 30)
+		runs, more, err := m.client.RunsPage(ctx, commitSHA, 30, page)
 		return types.WorkflowsLoadedMsg{
+			Ctx:       ctx,
+			Page:      page,
+			HasNext:   more,
 			Runs:      runs,
 			CommitSHA: commitSHA,
 			Err:       err,
@@ -93,28 +106,42 @@ func (m WorkflowsModel) FetchRuns(commitSHA string) tea.Cmd {
 
 // FetchJobs queries jobs for a specific workflow run.
 func (m WorkflowsModel) FetchJobs(runID int64) tea.Cmd {
+	return m.fetchJobsPage(runID, m.jobPage)
+}
+
+func (m WorkflowsModel) fetchJobsPage(runID int64, page int) tea.Cmd {
+	ctx := m.Start()
 	return func() tea.Msg {
-		jobs, err := m.client.ListWorkflowJobs(context.Background(), runID)
+		jobs, more, err := m.client.JobsPage(ctx, runID, page)
 		return types.JobsLoadedMsg{
-			RunID: runID,
-			Jobs:  jobs,
-			Err:   err,
+			Ctx:     ctx,
+			Page:    page,
+			HasNext: more,
+			RunID:   runID,
+			Jobs:    jobs,
+			Err:     err,
 		}
 	}
 }
 
 // SetFilter applies a commit SHA and optional PR number filter.
 func (m *WorkflowsModel) SetFilter(commitSHA string, prNumber int) {
+	m.runPage = 1
+	m.moreRuns = false
+	m.err = nil
+	m.runsTable.SetCursor(0)
+	m.runs = nil
 	m.commitSHA = commitSHA
 	m.prNumber = prNumber
 	m.level = LevelRuns
 	m.loading = true
 }
 
+func (m WorkflowsModel) FromPR() bool { return m.prNumber > 0 }
+
 // ClearFilter resets any active commit SHA filter.
 func (m *WorkflowsModel) ClearFilter() {
-	m.commitSHA = ""
-	m.prNumber = 0
+	m.SetFilter("", 0)
 }
 
 // Level returns the current drill-down level (runs or jobs).
@@ -210,12 +237,20 @@ func (m *WorkflowsModel) SetDimensions(width, height int) {
 func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case types.WorkflowsLoadedMsg:
+		if msg.Ctx != nil && msg.Ctx.Err() != nil {
+			return m, nil
+		}
 		m.loading = false
 		m.err = msg.Err
 		if msg.Err != nil {
 			return m, nil
 		}
 
+		if msg.Page > 0 && msg.Page != m.runPage {
+			m.runsTable.SetCursor(0)
+		}
+		m.runPage = max(1, msg.Page)
+		m.moreRuns = msg.HasNext
 		m.runs = msg.Runs
 		m.commitSHA = msg.CommitSHA
 
@@ -235,15 +270,26 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			})
 		}
 		m.runsTable.SetRows(rows)
+		if len(rows) > 0 {
+			m.runsTable.SetCursor(m.runsTable.Cursor())
+		}
 		return m, nil
 
 	case types.JobsLoadedMsg:
+		if msg.Ctx != nil && msg.Ctx.Err() != nil {
+			return m, nil
+		}
 		m.loading = false
 		m.err = msg.Err
 		if msg.Err != nil {
 			return m, nil
 		}
 
+		if msg.Page > 0 && msg.Page != m.jobPage {
+			m.jobsTable.SetCursor(0)
+		}
+		m.jobPage = max(1, msg.Page)
+		m.moreJobs = msg.HasNext
 		m.jobs = msg.Jobs
 		m.level = LevelJobs
 
@@ -258,9 +304,33 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			})
 		}
 		m.jobsTable.SetRows(rows)
+		if len(rows) > 0 {
+			m.jobsTable.SetCursor(m.jobsTable.Cursor())
+		}
 		return m, nil
 
 	case tea.KeyMsg:
+		if msg.String() == "[" || msg.String() == "]" {
+			if m.loading {
+				return m, nil
+			}
+			page, more := m.runPage, m.moreRuns
+			if m.level == LevelJobs {
+				page, more = m.jobPage, m.moreJobs
+			}
+			if msg.String() == "[" && page > 1 {
+				page--
+			} else if msg.String() == "]" && more {
+				page++
+			} else {
+				return m, nil
+			}
+			m.loading = true
+			if m.level == LevelJobs {
+				return m, m.fetchJobsPage(m.selectedRun.ID, page)
+			}
+			return m, m.fetchRunsPage(m.commitSHA, page)
+		}
 		switch m.level {
 		case LevelRuns:
 			switch msg.String() {
@@ -268,6 +338,11 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 				if len(m.runs) > 0 {
 					cursor := m.runsTable.Cursor()
 					if cursor >= 0 && cursor < len(m.runs) {
+						if m.selectedRun.ID != m.runs[cursor].ID {
+							m.jobPage = 1
+							m.jobsTable.SetCursor(0)
+							m.jobs = nil
+						}
 						m.selectedRun = m.runs[cursor]
 						m.loading = true
 						return m, m.FetchJobs(m.selectedRun.ID)
@@ -277,7 +352,7 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 				m.loading = true
 				return m, m.FetchRuns(m.commitSHA)
 			case "c":
-				if m.commitSHA != "" {
+				if !m.FromPR() && m.commitSHA != "" {
 					m.ClearFilter()
 					m.loading = true
 					return m, m.FetchRuns("")
@@ -285,7 +360,12 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 			}
 
 			var cmd tea.Cmd
+			before := m.runsTable.Cursor()
 			m.runsTable, cmd = m.runsTable.Update(msg)
+			if m.loading && before != m.runsTable.Cursor() {
+				m.Cancel()
+				m.loading = false
+			}
 			return m, cmd
 
 		case LevelJobs:
@@ -304,6 +384,9 @@ func (m WorkflowsModel) Update(msg tea.Msg) (WorkflowsModel, tea.Cmd) {
 					}
 				}
 			case "esc", "backspace":
+				m.Cancel()
+				m.loading = false
+				m.err = nil
 				m.level = LevelRuns
 				return m, nil
 			case "r":
@@ -343,8 +426,7 @@ func (m WorkflowsModel) View() string {
 		Foreground(lipgloss.Color("#6c7086"))
 
 	if m.level == LevelJobs {
-		header := bannerStyle.Render(fmt.Sprintf("Runs > %s (#%d)", m.selectedRun.Name, m.selectedRun.ID)) +
-			dimStyle.Render(" — Enter/L: view logs, Esc: back to runs")
+		header := bannerStyle.Render(m.Path())
 		return header + "\n" + m.jobsTable.View()
 	}
 
@@ -356,7 +438,7 @@ func (m WorkflowsModel) View() string {
 		}
 		if m.prNumber > 0 {
 			header = bannerStyle.Render(fmt.Sprintf("Filtered by PR #%d (commit: %s)", m.prNumber, shortSHA)) +
-				dimStyle.Render(" — 'c': clear filter, Enter: view jobs") + "\n"
+				dimStyle.Render(" — 'c': back to PRs, Enter: view jobs") + "\n"
 		} else {
 			header = bannerStyle.Render(fmt.Sprintf("Filtered by commit: %s", shortSHA)) +
 				dimStyle.Render(" — 'c': clear filter, Enter: view jobs") + "\n"
@@ -375,4 +457,22 @@ func (m WorkflowsModel) View() string {
 	}
 
 	return m.runsTable.View()
+}
+
+func (m WorkflowsModel) Path() string {
+	path := "Workflows"
+	if m.prNumber > 0 {
+		path = fmt.Sprintf("PR #%d → %s", m.prNumber, path)
+	}
+	if m.level == LevelJobs {
+		path += fmt.Sprintf(" → %s (#%d)", m.selectedRun.Name, m.selectedRun.ID)
+	}
+	return path
+}
+
+func (m WorkflowsModel) Reload() tea.Cmd {
+	if m.level == LevelJobs {
+		return m.FetchJobs(m.selectedRun.ID)
+	}
+	return m.FetchRuns(m.commitSHA)
 }

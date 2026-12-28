@@ -187,7 +187,7 @@ func TestWorkflowsModel_StateTransitions(t *testing.T) {
 			name: "c key in LevelRuns clears commit filter and re-fetches",
 			setup: func(m *WorkflowsModel) tea.Cmd {
 				m.level = LevelRuns
-				m.SetFilter("a1b2c3d4e5", 42)
+				m.SetFilter("a1b2c3d4e5", 0)
 				return nil
 			},
 			inputMsg: tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")},

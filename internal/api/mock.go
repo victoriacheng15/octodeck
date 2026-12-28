@@ -9,19 +9,26 @@ import (
 
 // MockClient is an in-memory implementation of Client for unit testing.
 type MockClient struct {
-	ViewerFn           func(ctx context.Context) (types.Viewer, error)
-	ListPRsFn          func(ctx context.Context, cursor string, limit int) ([]types.PullRequest, types.PageInfo, error)
-	ListIssuesFn       func(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error)
-	ListWorkflowRunsFn func(ctx context.Context, commitSHA string, limit int) ([]types.WorkflowRun, error)
-	ListWorkflowJobsFn func(ctx context.Context, runID int64) ([]types.Job, error)
-	GetJobLogsFn       func(ctx context.Context, jobID int64, maxBytes int64) (string, error)
-	AssignToSelfFn     func(ctx context.Context, assignableID string, viewerID string) error
-	ApprovePRFn        func(ctx context.Context, prID string) error
-	CloseItemFn        func(ctx context.Context, id string, isPR bool) error
-	RerunFailedJobsFn  func(ctx context.Context, runID int64) error
-	CancelWorkflowFn   func(ctx context.Context, runID int64) error
-	RateLimit          types.RateLimit
-	Repo               types.RepoContext
+	CheckRepositoryFn   func(context.Context, types.RepoContext) error
+	ListIssuesByLabelFn func(context.Context, string, int, string) ([]types.Issue, types.PageInfo, error)
+	ListRepositoriesFn  func(context.Context, int) (RepositoryPage, error)
+	RunsPageFn          func(context.Context, string, int, int) ([]types.WorkflowRun, bool, error)
+	JobsPageFn          func(context.Context, int64, int) ([]types.Job, bool, error)
+	ListLabelsFn        func(context.Context, int) ([]string, []string, error)
+	SetLabelsFn         func(context.Context, int, []string) error
+	ViewerFn            func(ctx context.Context) (types.Viewer, error)
+	ListPRsFn           func(ctx context.Context, cursor string, limit int) ([]types.PullRequest, types.PageInfo, error)
+	ListIssuesFn        func(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error)
+	ListWorkflowRunsFn  func(ctx context.Context, commitSHA string, limit int) ([]types.WorkflowRun, error)
+	ListWorkflowJobsFn  func(ctx context.Context, runID int64) ([]types.Job, error)
+	GetJobLogsFn        func(ctx context.Context, jobID int64, maxBytes int64) (string, error)
+	AssignToSelfFn      func(ctx context.Context, assignableID string, viewerID string) error
+	ApprovePRFn         func(ctx context.Context, prID string) error
+	CloseItemFn         func(ctx context.Context, id string, isPR bool) error
+	RerunFailedJobsFn   func(ctx context.Context, runID int64) error
+	CancelWorkflowFn    func(ctx context.Context, runID int64) error
+	RateLimit           types.RateLimit
+	Repo                types.RepoContext
 }
 
 var _ Client = (*MockClient)(nil)
@@ -222,4 +229,61 @@ func (m *MockClient) SetRepo(repo types.RepoContext) {
 
 func (m *MockClient) GetRateLimit() types.RateLimit {
 	return m.RateLimit
+}
+
+func (m *MockClient) ForRepo(repo types.RepoContext) Client {
+	scoped := *m
+	scoped.SetRepo(repo)
+	return &scoped
+}
+
+func (m *MockClient) RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, bool, error) {
+	if m.RunsPageFn != nil {
+		return m.RunsPageFn(ctx, sha, limit, page)
+	}
+	runs, err := m.ListWorkflowRuns(ctx, sha, limit)
+	return runs, false, err
+}
+
+func (m *MockClient) JobsPage(ctx context.Context, id int64, page int) ([]types.Job, bool, error) {
+	if m.JobsPageFn != nil {
+		return m.JobsPageFn(ctx, id, page)
+	}
+	jobs, err := m.ListWorkflowJobs(ctx, id)
+	return jobs, false, err
+}
+
+func (m *MockClient) ListLabels(ctx context.Context, number int) ([]string, []string, error) {
+	if m.ListLabelsFn != nil {
+		return m.ListLabelsFn(ctx, number)
+	}
+	return []string{"bug", "documentation"}, nil, nil
+}
+
+func (m *MockClient) SetLabels(ctx context.Context, number int, labels []string) error {
+	if m.SetLabelsFn != nil {
+		return m.SetLabelsFn(ctx, number, labels)
+	}
+	return nil
+}
+
+func (m *MockClient) ListRepositories(ctx context.Context, page int) (RepositoryPage, error) {
+	if m.ListRepositoriesFn != nil {
+		return m.ListRepositoriesFn(ctx, page)
+	}
+	return RepositoryPage{}, nil
+}
+
+func (m *MockClient) ListIssuesByLabel(ctx context.Context, cursor string, limit int, label string) ([]types.Issue, types.PageInfo, error) {
+	if m.ListIssuesByLabelFn != nil {
+		return m.ListIssuesByLabelFn(ctx, cursor, limit, label)
+	}
+	return m.ListIssues(ctx, cursor, limit)
+}
+
+func (m *MockClient) CheckRepository(ctx context.Context, repo types.RepoContext) error {
+	if m.CheckRepositoryFn != nil {
+		return m.CheckRepositoryFn(ctx, repo)
+	}
+	return nil
 }

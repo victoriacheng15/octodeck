@@ -14,6 +14,11 @@ import (
 // LogsModel provides a scrollable, line-numbered viewport for inspecting Actions job logs.
 type LogsModel struct {
 	viewport   viewport.Model
+	Path       string
+	Searching  bool
+	query      string
+	matches    []int
+	match      int
 	jobID      int64
 	jobName    string
 	rawContent string
@@ -55,6 +60,9 @@ func (m *LogsModel) SetDimensions(width, height int) {
 func (m *LogsModel) SetLoading(jobID int64, jobName string) {
 	m.jobID = jobID
 	m.jobName = jobName
+	m.Searching = false
+	m.query = ""
+	m.matches = nil
 	m.loading = true
 	m.err = nil
 	m.rawContent = ""
@@ -114,7 +122,44 @@ func (m *LogsModel) SetError(err error) {
 func (m LogsModel) Update(msg tea.Msg) (LogsModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if m.Searching {
+			switch msg.Type {
+			case tea.KeyEsc:
+				m.Searching = false
+				m.query = ""
+			case tea.KeyEnter:
+				m.Searching = false
+				m.findMatches()
+			case tea.KeyBackspace:
+				if chars := []rune(m.query); len(chars) > 0 {
+					m.query = string(chars[:len(chars)-1])
+				}
+			case tea.KeySpace:
+				m.query += " "
+			case tea.KeyRunes:
+				m.query += string(msg.Runes)
+			}
+			return m, nil
+		}
 		switch msg.String() {
+		case "/":
+			if m.loading || m.err != nil {
+				return m, nil
+			}
+			m.Searching = true
+			m.query = ""
+			m.matches = nil
+			return m, nil
+		case "n", "N":
+			if len(m.matches) > 0 {
+				step := 1
+				if msg.String() == "N" {
+					step = -1
+				}
+				m.match = (m.match + step + len(m.matches)) % len(m.matches)
+				m.viewport.SetYOffset(m.matches[m.match])
+			}
+			return m, nil
 		case "esc", "q":
 			return m, func() tea.Msg {
 				return types.NavigateMsg{Target: types.ViewWorkflows}
@@ -151,10 +196,37 @@ func (m LogsModel) View() string {
 	dimStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#6c7086"))
 
-	pct := int(m.viewport.ScrollPercent() * 100)
 	title := fmt.Sprintf("Logs > %s (#%d) [%d lines]", m.jobName, m.jobID, len(m.lines))
-	hints := fmt.Sprintf(" — Esc: return, j/k: scroll, g/G: top/bottom (%d%%)", pct)
-
-	header := headerStyle.Render(title) + dimStyle.Render(hints)
+	if m.Path != "" {
+		title = m.Path + " → " + m.jobName
+	}
+	hints := fmt.Sprintf(" (%d%%)", int(m.viewport.ScrollPercent()*100))
+	if m.Searching {
+		title = "/" + m.query + "▏"
+		hints = " Enter search • Esc cancel"
+	} else if m.query != "" {
+		hints = " No matches"
+		if len(m.matches) > 0 {
+			hints = fmt.Sprintf(" %d/%d • line %d • n/N", m.match+1, len(m.matches), m.matches[m.match]+1)
+		}
+	}
+	header := headerStyle.MaxWidth(max(1, m.width-lipgloss.Width(hints)-2)).Render(title) + dimStyle.Render(hints)
 	return header + "\n" + m.viewport.View()
+}
+
+func (m *LogsModel) findMatches() {
+	m.matches = nil
+	m.match = 0
+	if m.query == "" {
+		return
+	}
+	query := strings.ToLower(m.query)
+	for i, line := range m.lines {
+		if strings.Contains(strings.ToLower(line), query) {
+			m.matches = append(m.matches, i)
+		}
+	}
+	if len(m.matches) > 0 {
+		m.viewport.SetYOffset(m.matches[0])
+	}
 }

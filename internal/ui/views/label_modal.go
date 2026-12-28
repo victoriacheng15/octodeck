@@ -31,6 +31,9 @@ type LabelModal struct {
 	itemID     string
 	isPR       bool
 	labels     []string
+	matches    []string
+	query      string
+	Searching  bool
 	selected   map[string]bool
 	cursor     int
 	width      int
@@ -67,28 +70,13 @@ func (m LabelModal) IsPR() bool {
 // Open activates the modal for a specific issue or pull request.
 func (m *LabelModal) Open(number int, title string, itemID string, isPR bool, currentLabels []string) {
 	m.active = true
+	m.Searching = false
+	m.query = ""
 	m.itemNumber = number
 	m.itemTitle = title
 	m.itemID = itemID
 	m.isPR = isPR
-	m.cursor = 0
-	m.selected = make(map[string]bool)
-
-	// Build unique sorted list of labels from defaults and current item labels
-	labelSet := make(map[string]struct{})
-	for _, l := range DefaultRepoLabels {
-		labelSet[l] = struct{}{}
-	}
-	for _, l := range currentLabels {
-		labelSet[l] = struct{}{}
-		m.selected[l] = true
-	}
-
-	m.labels = make([]string, 0, len(labelSet))
-	for l := range labelSet {
-		m.labels = append(m.labels, l)
-	}
-	sort.Strings(m.labels)
+	m.SetLabels(DefaultRepoLabels, currentLabels)
 }
 
 // Close dismisses the modal overlay without applying uncommitted changes.
@@ -120,31 +108,74 @@ func (m LabelModal) Update(msg tea.Msg) (LabelModal, tea.Cmd) {
 	}
 
 	if keyMsg, ok := msg.(tea.KeyMsg); ok {
-		switch keyMsg.String() {
-		case "esc":
-			m.Close()
-			return m, nil
-		case "up", "k":
-			if m.cursor > 0 {
-				m.cursor--
-			} else if len(m.labels) > 0 {
-				m.cursor = len(m.labels) - 1
+		if m.Searching {
+			switch keyMsg.Type {
+			case tea.KeyEscape:
+				m.Searching = false
+				m.query = ""
+			case tea.KeyEnter:
+				if len(m.matches) > 0 {
+					m.toggle()
+					m.Searching = false
+				}
+				return m, nil
+			case tea.KeyUp, tea.KeyDown:
+			// Use the same wraparound navigation as the unfiltered list.
+			case tea.KeyBackspace:
+				if chars := []rune(m.query); len(chars) > 0 {
+					m.query = string(chars[:len(chars)-1])
+				}
+			case tea.KeyRunes:
+				m.query += string(keyMsg.Runes)
+			case tea.KeySpace:
+				m.query += " "
 			}
-		case "down", "j":
-			if m.cursor < len(m.labels)-1 {
-				m.cursor++
-			} else {
-				m.cursor = 0
-			}
-		case " ", "enter":
-			if len(m.labels) > 0 && m.cursor >= 0 && m.cursor < len(m.labels) {
-				lbl := m.labels[m.cursor]
-				m.selected[lbl] = !m.selected[lbl]
+			if keyMsg.Type != tea.KeyUp && keyMsg.Type != tea.KeyDown {
+				m.filter()
+				return m, nil
 			}
 		}
+		switch keyMsg.String() {
+		case "/":
+			m.Searching = true
+		case "esc":
+			if m.query != "" {
+				m.query = ""
+				m.filter()
+			} else {
+				m.Close()
+			}
+		case "up", "k":
+			if len(m.matches) > 0 {
+				m.cursor = (m.cursor + len(m.matches) - 1) % len(m.matches)
+			}
+		case "down", "j":
+			if len(m.matches) > 0 {
+				m.cursor = (m.cursor + 1) % len(m.matches)
+			}
+		case " ", "enter":
+			m.toggle()
+		}
 	}
-
 	return m, nil
+}
+
+func (m *LabelModal) toggle() {
+	if len(m.matches) > 0 {
+		name := m.matches[m.cursor]
+		m.selected[name] = !m.selected[name]
+	}
+}
+
+func (m *LabelModal) filter() {
+	m.cursor = 0
+	m.matches = nil
+	query := strings.ToLower(m.query)
+	for _, name := range m.labels {
+		if strings.Contains(strings.ToLower(name), query) {
+			m.matches = append(m.matches, name)
+		}
+	}
 }
 
 // RenderOverlay renders the centered modal box using lipgloss.Place.
@@ -190,20 +221,29 @@ func (m LabelModal) RenderOverlay(width, height int) string {
 
 	var lines []string
 	lines = append(lines, titleStyle.Render(titleText))
-	lines = append(lines, hintStyle.Render("↑/↓/j/k: navigate • Space: toggle • Esc: close"))
+	if m.Searching {
+		lines = append(lines, "/ "+m.query+"▏", hintStyle.Render("↑↓ move • Enter toggle • Esc clear"))
+	} else if m.query != "" {
+		lines = append(lines, "/ "+m.query, hintStyle.Render("Space: toggle • s: save • Esc: clear"))
+	} else {
+		lines = append(lines, hintStyle.Render("/ Search  Space: toggle  s: save  Esc: close"))
+	}
+	if len(m.matches) == 0 && m.query != "" {
+		lines = append(lines, "No matching labels")
+	}
 
-	maxVisible := 8
+	maxVisible := min(8, max(1, height-len(lines)-7))
 	startIdx := 0
 	if m.cursor >= maxVisible {
 		startIdx = m.cursor - maxVisible + 1
 	}
 	endIdx := startIdx + maxVisible
-	if endIdx > len(m.labels) {
-		endIdx = len(m.labels)
+	if endIdx > len(m.matches) {
+		endIdx = len(m.matches)
 	}
 
 	for i := startIdx; i < endIdx; i++ {
-		l := m.labels[i]
+		l := m.matches[i]
 		box := "[ ]"
 		if m.selected[l] {
 			box = checkedStyle.Render("[x]")
@@ -240,4 +280,22 @@ func (m LabelModal) RenderOverlay(width, height int) string {
 		lipgloss.Center,
 		modalBox,
 	)
+}
+
+func (m *LabelModal) SetLabels(available, selected []string) {
+	m.selected = make(map[string]bool)
+	all := make(map[string]bool)
+	for _, name := range available {
+		all[name] = true
+	}
+	for _, name := range selected {
+		all[name] = true
+		m.selected[name] = true
+	}
+	m.labels = nil
+	for name := range all {
+		m.labels = append(m.labels, name)
+	}
+	sort.Strings(m.labels)
+	m.filter()
 }

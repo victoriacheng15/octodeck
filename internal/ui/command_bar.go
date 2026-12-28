@@ -24,7 +24,7 @@ func NewCommandBarModel() CommandBarModel {
 	ti.Prompt = ": "
 	ti.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#cba6f7")).Bold(true)
 	ti.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#cdd6f4"))
-	ti.Placeholder = "repo <owner/repo>, pr, is, wf, q"
+	ti.Placeholder = "repo, repo <owner/repo>, pr, is, wf, q"
 	ti.PlaceholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#6c7086"))
 	ti.CharLimit = 120
 
@@ -162,8 +162,11 @@ func actionCommand(action string) func([]string) tea.Cmd {
 func handleRepoCommand(parts []string) tea.Cmd {
 	if len(parts) < 2 {
 		return func() tea.Msg {
-			return types.ErrMsg{Err: fmt.Errorf("usage: :repo <owner/repo>")}
+			return openRepositories{}
 		}
+	}
+	if len(parts) != 2 {
+		return func() tea.Msg { return types.ErrMsg{Err: fmt.Errorf("usage: :repo owner/repo")} }
 	}
 	repoTarget := parts[1]
 	repoCtx, err := config.ResolveRepo(repoTarget)
@@ -173,7 +176,7 @@ func handleRepoCommand(parts []string) tea.Cmd {
 		}
 	}
 	return func() tea.Msg {
-		return types.RepoSwitchedMsg{Repo: repoCtx}
+		return checkRepository{Repo: repoCtx}
 	}
 }
 

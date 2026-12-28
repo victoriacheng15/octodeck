@@ -8,11 +8,20 @@ import (
 
 // Client defines the contract for communicating with GitHub APIs (GraphQL v4 and REST v3).
 type Client interface {
+	CheckRepository(context.Context, types.RepoContext) error
+	ListRepositories(context.Context, int) (RepositoryPage, error)
+	ForRepo(types.RepoContext) Client
+	ListLabels(ctx context.Context, number int) ([]string, []string, error)
+	SetLabels(ctx context.Context, number int, labels []string) error
+	RunsPage(ctx context.Context, sha string, limit, page int) ([]types.WorkflowRun, bool, error)
+	JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, bool, error)
 	// ResolveViewer hydrates the current authenticated viewer's identity and Node ID.
 	ResolveViewer(ctx context.Context) (types.Viewer, error)
 
 	// ListPullRequests queries open pull requests with cursor pagination.
 	ListPullRequests(ctx context.Context, cursor string, limit int) ([]types.PullRequest, types.PageInfo, error)
+
+	ListIssuesByLabel(ctx context.Context, cursor string, limit int, label string) ([]types.Issue, types.PageInfo, error)
 
 	// ListIssues queries open issues with cursor pagination.
 	ListIssues(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error)

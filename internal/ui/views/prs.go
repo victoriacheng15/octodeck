@@ -1,7 +1,6 @@
 package views
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
@@ -13,14 +12,15 @@ import (
 
 // PRsModel manages the state and table rendering for GitHub pull requests.
 type PRsModel struct {
-	client   api.Client
-	table    table.Model
-	prs      []types.PullRequest
-	pageInfo types.PageInfo
-	loading  bool
-	err      error
-	width    int
-	height   int
+	*Request
+	client api.Client
+	table  table.Model
+	prs    []types.PullRequest
+	cursorPages
+	loading bool
+	err     error
+	width   int
+	height  int
 }
 
 // NewPRsModel constructs a PRsModel initialized with column headers.
@@ -40,6 +40,7 @@ func NewPRsModel(client api.Client) PRsModel {
 	t.SetStyles(DefaultTableStyles())
 
 	return PRsModel{
+		Request: &Request{},
 		client:  client,
 		table:   t,
 		loading: true,
@@ -53,9 +54,12 @@ func (m PRsModel) Init() tea.Cmd {
 
 // FetchPRs dispatches an asynchronous command querying open pull requests.
 func (m PRsModel) FetchPRs(cursor string) tea.Cmd {
+	ctx := m.Start()
 	return func() tea.Msg {
-		prs, pageInfo, err := m.client.ListPullRequests(context.Background(), cursor, 30)
+		prs, pageInfo, err := m.client.ListPullRequests(ctx, cursor, 30)
 		return types.PRsLoadedMsg{
+			Ctx:      ctx,
+			Cursor:   cursor,
 			PRs:      prs,
 			PageInfo: pageInfo,
 			Err:      err,
@@ -121,6 +125,9 @@ func (m PRsModel) Update(msg tea.Msg) (PRsModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case types.PRsLoadedMsg:
+		if msg.Ctx != nil && msg.Ctx.Err() != nil {
+			return m, nil
+		}
 		m.loading = false
 		m.err = msg.Err
 		if msg.Err != nil {
@@ -128,7 +135,9 @@ func (m PRsModel) Update(msg tea.Msg) (PRsModel, tea.Cmd) {
 		}
 
 		m.prs = msg.PRs
-		m.pageInfo = msg.PageInfo
+		if m.commit(msg.Cursor, msg.PageInfo) {
+			m.table.SetCursor(0)
+		}
 
 		var rows []table.Row
 		for _, pr := range m.prs {
@@ -141,13 +150,22 @@ func (m PRsModel) Update(msg tea.Msg) (PRsModel, tea.Cmd) {
 			})
 		}
 		m.table.SetRows(rows)
+		if len(rows) > 0 {
+			m.table.SetCursor(m.table.Cursor())
+		}
 		return m, nil
 
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "[", "]":
+			if cursor, ok := m.adjacent(msg.String()); ok && !m.loading {
+				m.loading = true
+				return m, m.FetchPRs(cursor)
+			}
+			return m, nil
 		case "r":
 			m.loading = true
-			return m, m.FetchPRs("")
+			return m, m.FetchPRs(m.Cursor())
 		case "w":
 			if len(m.prs) > 0 {
 				cursor := m.table.Cursor()

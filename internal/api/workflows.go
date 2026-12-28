@@ -10,6 +10,7 @@ import (
 )
 
 type workflowRunsRESTResponse struct {
+	Total        int `json:"total_count"`
 	WorkflowRuns []struct {
 		ID         int64  `json:"id"`
 		Name       string `json:"name"`
@@ -26,7 +27,8 @@ type workflowRunsRESTResponse struct {
 }
 
 type workflowJobsRESTResponse struct {
-	Jobs []struct {
+	Total int `json:"total_count"`
+	Jobs  []struct {
 		ID         int64  `json:"id"`
 		Name       string `json:"name"`
 		Status     string `json:"status"`
@@ -43,9 +45,14 @@ type workflowJobsRESTResponse struct {
 
 // ListWorkflowRuns queries workflow runs, optionally filtered by commit SHA.
 func (c *GitHubClient) ListWorkflowRuns(ctx context.Context, commitSHA string, limit int) ([]types.WorkflowRun, error) {
+	result, _, err := c.RunsPage(ctx, commitSHA, limit, 1)
+	return result, err
+}
+
+func (c *GitHubClient) RunsPage(ctx context.Context, commitSHA string, limit, page int) ([]types.WorkflowRun, bool, error) {
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	default:
 	}
 
@@ -53,21 +60,23 @@ func (c *GitHubClient) ListWorkflowRuns(ctx context.Context, commitSHA string, l
 		limit = 25
 	}
 
-	cacheKey := fmt.Sprintf("runs:%s:%s:%s:%d", c.repo.Owner, c.repo.Name, commitSHA, limit)
-	if cached, ok := c.cache.Get(cacheKey); ok {
-		if runs, ok := cached.([]types.WorkflowRun); ok {
-			return runs, nil
-		}
-	}
-
-	path := fmt.Sprintf("repos/%s/%s/actions/runs?per_page=%d", c.repo.Owner, c.repo.Name, limit)
+	repo := c.repository()
+	path := fmt.Sprintf("repos/%s/%s/actions/runs?per_page=%d&page=%d", repo.Owner, repo.Name, limit, page)
 	if commitSHA != "" {
 		path += fmt.Sprintf("&head_sha=%s", commitSHA)
 	}
 
+	type runPage struct {
+		runs []types.WorkflowRun
+		more bool
+	}
+	if cached, ok := c.cache.Get(path); ok {
+		result := cached.(runPage)
+		return result.runs, result.more, nil
+	}
 	var resp workflowRunsRESTResponse
-	if err := c.rest.Get(path, &resp); err != nil {
-		return nil, fmt.Errorf("failed to list workflow runs: %w", err)
+	if err := c.rest.DoWithContext(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, false, fmt.Errorf("failed to list workflow runs: %w", err)
 	}
 
 	var runs []types.WorkflowRun
@@ -83,24 +92,32 @@ func (c *GitHubClient) ListWorkflowRuns(ctx context.Context, commitSHA string, l
 		})
 	}
 
-	c.cache.Set(cacheKey, runs, 0)
-	return runs, nil
+	more := page*limit < resp.Total
+	c.cache.Set(path, runPage{runs, more}, 0)
+	return runs, more, nil
 }
 
 // ListWorkflowJobs queries individual jobs for a workflow run.
 func (c *GitHubClient) ListWorkflowJobs(ctx context.Context, runID int64) ([]types.Job, error) {
+	result, _, err := c.JobsPage(ctx, runID, 1)
+	return result, err
+}
+
+func (c *GitHubClient) JobsPage(ctx context.Context, runID int64, page int) ([]types.Job, bool, error) {
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, false, ctx.Err()
 	default:
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/jobs", c.repo.Owner, c.repo.Name, runID)
+	repo := c.repository()
+	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/jobs?per_page=30&page=%d", repo.Owner, repo.Name, runID, page)
 	var resp workflowJobsRESTResponse
-	if err := c.rest.Get(path, &resp); err != nil {
-		return nil, fmt.Errorf("failed to list workflow jobs: %w", err)
+	if err := c.rest.DoWithContext(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, false, fmt.Errorf("failed to list workflow jobs: %w", err)
 	}
 
+	limit := 30
 	var jobs []types.Job
 	for _, j := range resp.Jobs {
 		var steps []types.JobStep
@@ -121,7 +138,7 @@ func (c *GitHubClient) ListWorkflowJobs(ctx context.Context, runID int64) ([]typ
 		})
 	}
 
-	return jobs, nil
+	return jobs, page*limit < resp.Total, nil
 }
 
 // GetJobLogs fetches plain-text logs for a job, capped at maxBytes.
@@ -136,7 +153,8 @@ func (c *GitHubClient) GetJobLogs(ctx context.Context, jobID int64, maxBytes int
 		maxBytes = 2 * 1024 * 1024 // 2MB default cap
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/actions/jobs/%d/logs", c.repo.Owner, c.repo.Name, jobID)
+	repo := c.repository()
+	path := fmt.Sprintf("repos/%s/%s/actions/jobs/%d/logs", repo.Owner, repo.Name, jobID)
 	httpResp, err := c.rest.RequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return "", fmt.Errorf("failed to request job logs: %w", err)
@@ -147,13 +165,27 @@ func (c *GitHubClient) GetJobLogs(ctx context.Context, jobID int64, maxBytes int
 		return "", fmt.Errorf("unexpected status code fetching logs: %d", httpResp.StatusCode)
 	}
 
-	limitReader := io.LimitReader(httpResp.Body, maxBytes)
-	content, err := io.ReadAll(limitReader)
-	if err != nil {
-		return "", fmt.Errorf("failed to read logs: %w", err)
-	}
+	return readLogTail(httpResp.Body, maxBytes)
+}
 
-	return string(content), nil
+// readLogTail fills a circular buffer, keeping only the newest bytes.
+func readLogTail(reader io.Reader, limit int64) (string, error) {
+	buf := make([]byte, min(limit, 2*1024*1024))
+	full := false
+	for {
+		n, err := io.ReadFull(reader, buf)
+		switch err {
+		case nil:
+			full = true
+		case io.EOF, io.ErrUnexpectedEOF:
+			if full {
+				return string(buf[n:]) + string(buf[:n]), nil
+			}
+			return string(buf[:n]), nil
+		default:
+			return "", fmt.Errorf("failed to read logs: %w", err)
+		}
+	}
 }
 
 // RerunFailedJobs triggers a re-run of failed jobs in a workflow run via REST.
@@ -164,10 +196,12 @@ func (c *GitHubClient) RerunFailedJobs(ctx context.Context, runID int64) error {
 	default:
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/rerun-failed-jobs", c.repo.Owner, c.repo.Name, runID)
-	if err := c.rest.Post(path, nil, nil); err != nil {
+	repo := c.repository()
+	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/rerun-failed-jobs", repo.Owner, repo.Name, runID)
+	if err := c.rest.DoWithContext(ctx, http.MethodPost, path, nil, nil); err != nil {
 		return fmt.Errorf("failed to rerun failed jobs: %w", err)
 	}
+	c.cache.Clear()
 	return nil
 }
 
@@ -179,9 +213,11 @@ func (c *GitHubClient) CancelWorkflowRun(ctx context.Context, runID int64) error
 	default:
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/cancel", c.repo.Owner, c.repo.Name, runID)
-	if err := c.rest.Post(path, nil, nil); err != nil {
+	repo := c.repository()
+	path := fmt.Sprintf("repos/%s/%s/actions/runs/%d/cancel", repo.Owner, repo.Name, runID)
+	if err := c.rest.DoWithContext(ctx, http.MethodPost, path, nil, nil); err != nil {
 		return fmt.Errorf("failed to cancel workflow run: %w", err)
 	}
+	c.cache.Clear()
 	return nil
 }
