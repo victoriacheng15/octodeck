@@ -1,5 +1,7 @@
 package types
 
+import "context"
+
 // NavigateMsg requests the root router to transition to another view.
 type NavigateMsg struct {
 	Target ViewState
@@ -7,6 +9,8 @@ type NavigateMsg struct {
 
 // PRsLoadedMsg carries fetched pull requests and pagination state.
 type PRsLoadedMsg struct {
+	Ctx      context.Context
+	Cursor   string
 	PRs      []PullRequest
 	PageInfo PageInfo
 	Err      error
@@ -14,6 +18,8 @@ type PRsLoadedMsg struct {
 
 // IssuesLoadedMsg carries fetched issues and pagination state.
 type IssuesLoadedMsg struct {
+	Ctx      context.Context
+	Cursor   string
 	Issues   []Issue
 	PageInfo PageInfo
 	Err      error
@@ -21,6 +27,9 @@ type IssuesLoadedMsg struct {
 
 // WorkflowsLoadedMsg carries workflow runs, optionally filtered by commit SHA.
 type WorkflowsLoadedMsg struct {
+	Ctx       context.Context
+	Page      int
+	HasNext   bool
 	Runs      []WorkflowRun
 	CommitSHA string
 	Err       error
@@ -40,13 +49,18 @@ type OpenJobLogsMsg struct {
 
 // JobsLoadedMsg carries the jobs belonging to a workflow run.
 type JobsLoadedMsg struct {
-	RunID int64
-	Jobs  []Job
-	Err   error
+	Ctx     context.Context
+	Page    int
+	HasNext bool
+	RunID   int64
+	Jobs    []Job
+	Err     error
 }
 
 // LogsLoadedMsg delivers plain-text job logs for display in the viewport.
 type LogsLoadedMsg struct {
+	Ctx context.Context
+
 	JobID   int64
 	Content string
 	Err     error
@@ -76,6 +90,7 @@ type ActionMsg struct {
 
 // MutationResultMsg communicates the outcome of a triage mutation (assign, close, approve, rerun).
 type MutationResultMsg struct {
+	Repo      RepoContext
 	Operation string
 	Success   bool
 	Message   string
@@ -92,4 +107,11 @@ func (e ErrMsg) Error() string {
 		return e.Err.Error()
 	}
 	return ""
+}
+
+type LabelsLoadedMsg struct {
+	Ctx context.Context
+
+	Available, Selected []string
+	Err                 error
 }

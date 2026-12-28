@@ -1,7 +1,6 @@
 package views
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 
@@ -13,14 +12,16 @@ import (
 
 // IssuesModel manages the state and table rendering for GitHub issues.
 type IssuesModel struct {
-	client   api.Client
-	table    table.Model
-	issues   []types.Issue
-	pageInfo types.PageInfo
-	loading  bool
-	err      error
-	width    int
-	height   int
+	*Request
+	client api.Client
+	table  table.Model
+	issues []types.Issue
+	cursorPages
+	LabelFilter string
+	loading     bool
+	err         error
+	width       int
+	height      int
 }
 
 // NewIssuesModel constructs an IssuesModel initialized with column headers.
@@ -40,6 +41,7 @@ func NewIssuesModel(client api.Client) IssuesModel {
 	t.SetStyles(DefaultTableStyles())
 
 	return IssuesModel{
+		Request: &Request{},
 		client:  client,
 		table:   t,
 		loading: true,
@@ -51,11 +53,25 @@ func (m IssuesModel) Init() tea.Cmd {
 	return m.FetchIssues("")
 }
 
+// FilterLabel starts a separate cursor history for each result set.
+func (m *IssuesModel) FilterLabel(label string) tea.Cmd {
+	m.LabelFilter = label
+	m.cursorPages = cursorPages{}
+	m.issues = nil
+	m.table.SetRows(nil)
+	m.err = nil
+	m.loading = true
+	return m.FetchIssues("")
+}
+
 // FetchIssues dispatches an asynchronous command querying open issues.
 func (m IssuesModel) FetchIssues(cursor string) tea.Cmd {
+	ctx := m.Start()
 	return func() tea.Msg {
-		issues, pageInfo, err := m.client.ListIssues(context.Background(), cursor, 30)
+		issues, pageInfo, err := m.client.ListIssuesByLabel(ctx, cursor, 30, m.LabelFilter)
 		return types.IssuesLoadedMsg{
+			Ctx:      ctx,
+			Cursor:   cursor,
 			Issues:   issues,
 			PageInfo: pageInfo,
 			Err:      err,
@@ -129,6 +145,9 @@ func (m IssuesModel) Update(msg tea.Msg) (IssuesModel, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case types.IssuesLoadedMsg:
+		if msg.Ctx != nil && msg.Ctx.Err() != nil {
+			return m, nil
+		}
 		m.loading = false
 		m.err = msg.Err
 		if msg.Err != nil {
@@ -136,7 +155,9 @@ func (m IssuesModel) Update(msg tea.Msg) (IssuesModel, tea.Cmd) {
 		}
 
 		m.issues = msg.Issues
-		m.pageInfo = msg.PageInfo
+		if m.commit(msg.Cursor, msg.PageInfo) {
+			m.table.SetCursor(0)
+		}
 
 		var rows []table.Row
 		for _, issue := range m.issues {
@@ -149,13 +170,22 @@ func (m IssuesModel) Update(msg tea.Msg) (IssuesModel, tea.Cmd) {
 			})
 		}
 		m.table.SetRows(rows)
+		if len(rows) > 0 {
+			m.table.SetCursor(m.table.Cursor())
+		}
 		return m, nil
 
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "[", "]":
+			if cursor, ok := m.adjacent(msg.String()); ok && !m.loading {
+				m.loading = true
+				return m, m.FetchIssues(cursor)
+			}
+			return m, nil
 		case "r":
 			m.loading = true
-			return m, m.FetchIssues("")
+			return m, m.FetchIssues(m.Cursor())
 		}
 	}
 
@@ -186,6 +216,9 @@ func (m IssuesModel) View() string {
 	}
 
 	if len(m.issues) == 0 {
+		if m.LabelFilter != "" {
+			return fmt.Sprintf("\n  No open issues with label %q.", m.LabelFilter)
+		}
 		return "\n  No open issues found."
 	}
 

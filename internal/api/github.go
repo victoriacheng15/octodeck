@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"sync"
 	"time"
 
 	ghapi "github.com/cli/go-gh/v2/pkg/api"
@@ -10,6 +11,7 @@ import (
 
 // GitHubClient implements the Client interface communicating with GitHub v4 and v3 APIs.
 type GitHubClient struct {
+	mu          sync.RWMutex
 	repo        types.RepoContext
 	gql         *ghapi.GraphQLClient
 	rest        *ghapi.RESTClient
@@ -81,6 +83,8 @@ func NewGitHubClient(repo types.RepoContext, opts GitHubClientOptions) (*GitHubC
 
 // SetRepo updates the target repository context and flushes in-memory cache.
 func (c *GitHubClient) SetRepo(repo types.RepoContext) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.repo = repo
 	if c.cache != nil {
 		c.cache.Clear()
@@ -93,4 +97,15 @@ func (c *GitHubClient) GetRateLimit() types.RateLimit {
 		return types.RateLimit{}
 	}
 	return c.rateTracker.Get()
+}
+
+func (c *GitHubClient) repository() types.RepoContext {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.repo
+}
+
+// ForRepo isolates pending commands and their cache from a new repository.
+func (c *GitHubClient) ForRepo(repo types.RepoContext) Client {
+	return &GitHubClient{repo: repo, gql: c.gql, rest: c.rest, rateTracker: c.rateTracker, cache: NewCache(c.cache.defaultTTL)}
 }

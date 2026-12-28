@@ -19,24 +19,24 @@ func TestRootModel_KeyNavigation(t *testing.T) {
 		expectQuit   bool
 	}{
 		{
-			name:         "pressing 1 directly does not change view",
+			name:         "pressing 1 opens PRs",
 			initialState: types.ViewIssues,
 			key:          "1",
+			expectedView: types.ViewPRs,
+			expectQuit:   false,
+		},
+		{
+			name:         "pressing 2 opens Issues",
+			initialState: types.ViewPRs,
+			key:          "2",
 			expectedView: types.ViewIssues,
 			expectQuit:   false,
 		},
 		{
-			name:         "pressing 2 directly does not change view",
-			initialState: types.ViewPRs,
-			key:          "2",
-			expectedView: types.ViewPRs,
-			expectQuit:   false,
-		},
-		{
-			name:         "pressing 3 directly does not change view",
+			name:         "pressing 3 opens Workflows",
 			initialState: types.ViewPRs,
 			key:          "3",
-			expectedView: types.ViewPRs,
+			expectedView: types.ViewWorkflows,
 			expectQuit:   false,
 		},
 		{
@@ -96,12 +96,12 @@ func TestRootModel_ContentHeight(t *testing.T) {
 		{
 			name:           "standard 24-line terminal",
 			terminalHeight: 24,
-			expectedHeight: 20, // 24 - 2 (header) - 2 (footer)
+			expectedHeight: 18, // 24 - 2 (header) - 4 (footer)
 		},
 		{
 			name:           "tall 50-line terminal",
 			terminalHeight: 50,
-			expectedHeight: 46,
+			expectedHeight: 44,
 		},
 		{
 			name:           "too small terminal guards against negative height",
@@ -285,7 +285,7 @@ func TestRootModel_CommandBarInteraction(t *testing.T) {
 			expectView:    types.ViewPRs,
 		},
 		{
-			name:          "enter with :repo submits RepoSwitchedMsg and deactivates",
+			name:          "enter with :repo checks the repository before switching",
 			initialActive: true,
 			initialValue:  ":repo charmbracelet/lipgloss",
 			inputKey:      tea.KeyMsg{Type: tea.KeyEnter},
@@ -327,12 +327,11 @@ func TestRootModel_CommandBarInteraction(t *testing.T) {
 					t.Fatalf("expected command from enter key, got nil")
 				}
 				msg := cmd()
-				repoMsg, ok := msg.(types.RepoSwitchedMsg)
-				if !ok {
-					t.Fatalf("expected RepoSwitchedMsg, got %T (%v)", msg, msg)
+				pending, check := root.Update(msg)
+				if check == nil || pending.(RootModel).Repo != root.Repo {
+					t.Fatal("expected verification before switching")
 				}
-				// Feed RepoSwitchedMsg back into root model
-				updatedAfterSwitch, _ := root.Update(repoMsg)
+				updatedAfterSwitch, _ := pending.Update(check())
 				root = updatedAfterSwitch.(RootModel)
 				if root.Repo.String() != tt.checkRepo {
 					t.Errorf("Repo = %s, want %s", root.Repo.String(), tt.checkRepo)

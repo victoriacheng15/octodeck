@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -12,11 +13,17 @@ import (
 
 // RootModel is the top-level application model managing the active view, layout dimensions, and global keybindings.
 type RootModel struct {
-	Client     api.Client
-	Repo       types.RepoContext
-	Viewer     types.Viewer
-	ActiveView types.ViewState
-	PrevView   types.ViewState
+	repoCheck                 views.Request
+	picker                    *repoPicker
+	Client                    api.Client
+	logRequest, labelRequest  *views.Request
+	labelsReady               bool
+	searching                 bool
+	searchQuery, searchStatus string
+	Repo                      types.RepoContext
+	Viewer                    types.Viewer
+	ActiveView                types.ViewState
+	PrevView                  types.ViewState
 
 	PRsView       views.PRsModel
 	IssuesView    views.IssuesModel
@@ -43,22 +50,24 @@ func NewRootModel(client api.Client, repo types.RepoContext, initialViewer types
 	workflowsModel := views.NewWorkflowsModel(client)
 	logsModel := views.NewLogsModel()
 
-	prsModel.SetDimensions(80, 20)
-	issuesModel.SetDimensions(80, 20)
-	workflowsModel.SetDimensions(80, 20)
-	logsModel.SetDimensions(80, 20)
+	prsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	issuesModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	workflowsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
+	logsModel.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
 
 	cmdBar := NewCommandBarModel()
 	cmdBar.SetWidth(80)
 
 	labelModal := views.NewLabelModal()
-	labelModal.SetDimensions(80, 20)
+	labelModal.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
 
 	helpModal := views.NewHelpModal()
-	helpModal.SetDimensions(80, 20)
+	helpModal.SetDimensions(80, 24-HeaderHeight()-FooterHeight())
 
 	return RootModel{
 		Client:        client,
+		logRequest:    &views.Request{},
+		labelRequest:  &views.Request{},
 		Repo:          repo,
 		Viewer:        initialViewer,
 		ActiveView:    types.ViewPRs,
@@ -80,9 +89,7 @@ func NewRootModel(client api.Client, repo types.RepoContext, initialViewer types
 func (m RootModel) Init() tea.Cmd {
 	return tea.Batch(
 		m.InitViewer(),
-		m.PRsView.Init(),
-		m.IssuesView.Init(),
-		m.WorkflowsView.Init(),
+		m.reload(),
 	)
 }
 
@@ -112,6 +119,23 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if m.LabelModal.Active() {
 		if keyMsg, ok := msg.(tea.KeyMsg); ok {
+			if keyMsg.String() == "esc" && !m.labelsReady {
+				m.labelRequest.Cancel()
+				m.LabelModal.Close()
+				return m, nil
+			}
+			if !m.labelsReady && !m.LabelModal.Searching && keyMsg.String() != "/" {
+				return m, nil
+			}
+			if keyMsg.String() == "s" && !m.LabelModal.Searching {
+				number, labels := m.LabelModal.ItemNumber(), m.LabelModal.SelectedLabels()
+				m.LabelModal.Close()
+				client := m.Client
+				return m, func() tea.Msg {
+					err := client.SetLabels(context.Background(), number, labels)
+					return types.MutationResultMsg{Repo: m.Repo, Operation: "labels", Success: err == nil, Err: err}
+				}
+			}
 			var cmd tea.Cmd
 			m.LabelModal, cmd = m.LabelModal.Update(keyMsg)
 			return m, cmd
@@ -126,9 +150,28 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	var cmds []tea.Cmd
-
 	switch msg := msg.(type) {
+	case openRepositories:
+		m.repoCheck.Cancel()
+		cmd := m.openRepositories()
+		return m, cmd
+	case repositoriesLoaded:
+		if msg.ctx.Err() == nil && m.picker != nil {
+			m.picker.loading = false
+			m.picker.err = msg.err
+			if msg.err == nil {
+				p := m.picker
+				p.pagesLoaded++
+				p.more = msg.page.More
+				p.appendMatches(msg.page.Repos)
+				if !p.more && p.offset > 0 && len(p.matches) == p.offset {
+					p.offset -= api.RepositoryPageSize
+				}
+				p.all = append(p.all, msg.page.Repos...)
+				return m, m.loadPickerPage()
+			}
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
 		m.Height = msg.Height
@@ -142,22 +185,71 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.HelpModal.SetDimensions(m.Width, contentHeight)
 		return m, nil
 
-	case types.RepoSwitchedMsg:
-		m.Repo = msg.Repo
-		m.ErrMsg = ""
-		m.Client.SetRepo(msg.Repo)
-		return m, tea.Batch(
-			m.PRsView.FetchPRs(""),
-			m.IssuesView.FetchIssues(""),
-			m.WorkflowsView.FetchRuns(""),
-		)
-
-	case types.NavigateMsg:
-		m.PrevView = m.ActiveView
-		m.ActiveView = msg.Target
+	case types.LabelsLoadedMsg:
+		if !m.LabelModal.Active() || (msg.Ctx != nil && msg.Ctx.Err() != nil) {
+			return m, nil
+		}
+		if msg.Err != nil {
+			m.LabelModal.Close()
+			m.ErrMsg = msg.Err.Error()
+			return m, nil
+		}
+		m.LabelModal.SetLabels(msg.Available, msg.Selected)
+		m.labelsReady = true
 		return m, nil
 
+	case checkRepository:
+		m.repoCheck.Cancel()
+		if msg.Repo.Host != "" && m.Repo.Host != "" && !strings.EqualFold(msg.Repo.Host, m.Repo.Host) {
+			m.ErrMsg = "Restart Octodeck in a checkout on the target GitHub host"
+			return m, nil
+		}
+		ctx := m.repoCheck.Start()
+		return m, func() tea.Msg {
+			err := m.Client.CheckRepository(ctx, msg.Repo)
+			return repositoryChecked{ctx, msg.Repo, err}
+		}
+	case repositoryChecked:
+		if msg.ctx.Err() != nil {
+			return m, nil
+		}
+		m.repoCheck.Cancel()
+		if msg.err != nil {
+			m.ErrMsg = "Cannot open " + msg.repo.String() + ". Check spelling and access."
+			return m, nil
+		}
+		return m.Update(types.RepoSwitchedMsg{Repo: msg.repo})
+	case types.RepoSwitchedMsg:
+		if msg.Repo.Host == "" {
+			msg.Repo.Host = m.Repo.Host
+		}
+		if m.Repo.Host != "" && !strings.EqualFold(msg.Repo.Host, m.Repo.Host) {
+			m.ErrMsg = "Restart Octodeck in a checkout on the target GitHub host"
+			return m, nil
+		}
+		m.cancelReads()
+		next := NewRootModel(m.Client.ForRepo(msg.Repo), msg.Repo, m.Viewer)
+		next.ActiveView = m.ActiveView
+		if next.ActiveView == types.ViewJobLogs {
+			next.ActiveView = types.ViewWorkflows
+		}
+		resized, _ := next.Update(tea.WindowSizeMsg{Width: m.Width, Height: m.Height})
+		next = resized.(RootModel)
+		return next, next.reload()
+
+	case types.NavigateMsg:
+		if msg.Target == m.ActiveView {
+			return m, nil
+		}
+		m.cancelReads()
+		if m.ActiveView != types.ViewJobLogs {
+			m.PrevView = m.ActiveView
+		}
+		m.ActiveView = msg.Target
+		return m, m.reload()
+
 	case types.FilterWorkflowsMsg:
+		m.cancelReads()
 		m.PrevView = m.ActiveView
 		m.ActiveView = types.ViewWorkflows
 		m.WorkflowsView.SetFilter(msg.CommitSHA, msg.PRNumber)
@@ -174,12 +266,15 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case types.OpenJobLogsMsg:
-		m.PrevView = m.ActiveView
+		m.cancelReads()
+		ctx := m.logRequest.Start()
+		m.LogsView.Path = m.WorkflowsView.Path()
 		m.ActiveView = types.ViewJobLogs
 		m.LogsView.SetLoading(msg.JobID, msg.JobName)
 		return m, func() tea.Msg {
-			content, err := m.Client.GetJobLogs(context.Background(), msg.JobID, 2*1024*1024)
+			content, err := m.Client.GetJobLogs(ctx, msg.JobID, 2*1024*1024)
 			return types.LogsLoadedMsg{
+				Ctx:     ctx,
 				JobID:   msg.JobID,
 				Content: content,
 				Err:     err,
@@ -187,6 +282,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case types.LogsLoadedMsg:
+		if msg.Ctx != nil && msg.Ctx.Err() != nil {
+			return m, nil
+		}
 		if msg.Err != nil {
 			m.LogsView.SetError(msg.Err)
 		} else {
@@ -221,14 +319,71 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case types.ActionMsg:
 		m.ErrMsg = ""
 		cmd := m.handleAction(msg.Action, msg.Arg)
+		if msg.Action == "labels" && m.LabelModal.Active() {
+			m.labelsReady = false
+			m.LabelModal.SetLabels(nil, nil)
+			ctx := m.labelRequest.Start()
+			number := m.LabelModal.ItemNumber()
+			client := m.Client
+			return m, func() tea.Msg {
+				available, selected, err := client.ListLabels(ctx, number)
+				return types.LabelsLoadedMsg{Ctx: ctx, Available: available, Selected: selected, Err: err}
+			}
+		}
 		return m, cmd
 
 	case types.MutationResultMsg:
+		if msg.Repo.Name != "" && msg.Repo != m.Repo {
+			return m, nil
+		}
 		return m.handleMutationResult(msg)
 
 	case tea.KeyMsg:
+		if m.picker != nil {
+			if msg.Type == tea.KeyCtrlC {
+				m.picker.cancel()
+				m.cancelReads()
+				return m, tea.Quit
+			}
+			return m.pickerKey(msg)
+		}
+		if m.searching && msg.Type != tea.KeyCtrlC {
+			if msg.Type == tea.KeyEnter && m.isLabelQuery() {
+				label := strings.Trim(strings.TrimSpace(m.searchQuery[len("label:"):]), `"`)
+				m.searching = false
+				cmd := m.IssuesView.FilterLabel(label)
+				return m, cmd
+			}
+			m.updateSearch(msg)
+			return m, nil
+		}
+		if msg.Type == tea.KeyRunes && strings.HasPrefix(string(msg.Runes), "/") && m.ActiveView != types.ViewJobLogs {
+			m.searching = true
+			m.searchQuery, m.searchStatus = "", ""
+			if len(msg.Runes) > 1 {
+				m.updateSearch(tea.KeyMsg{Type: tea.KeyRunes, Runes: msg.Runes[1:]})
+			}
+			return m, nil
+		}
+		if m.ActiveView == types.ViewJobLogs && m.LogsView.Searching && msg.Type != tea.KeyCtrlC {
+			var cmd tea.Cmd
+			m.LogsView, cmd = m.LogsView.Update(msg)
+			return m, cmd
+		}
 		switch msg.String() {
+		case "c":
+			if m.ActiveView == types.ViewWorkflows && m.WorkflowsView.FromPR() {
+				m.WorkflowsView.Cancel()
+				m.WorkflowsView.ClearFilter()
+				m.ActiveView = types.ViewPRs
+				m.PrevView = types.ViewPRs
+				return m, nil
+			}
+		case "1", "2", "3":
+			target := map[string]types.ViewState{"1": types.ViewPRs, "2": types.ViewIssues, "3": types.ViewWorkflows}
+			return m.Update(types.NavigateMsg{Target: target[msg.String()]})
 		case ":":
+			m.repoCheck.Cancel()
 			m.ErrMsg = ""
 			cmd := m.CommandBar.Activate()
 			return m, cmd
@@ -236,10 +391,27 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.HelpModal.Open()
 			return m, nil
 		case "ctrl+c", "q":
+			m.cancelReads()
 			return m, tea.Quit
 		case "esc":
+			if m.ActiveView == types.ViewIssues && m.IssuesView.LabelFilter != "" {
+				cmd := m.IssuesView.FilterLabel("")
+				return m, cmd
+			}
+			if m.ActiveView == types.ViewJobLogs {
+				m.logRequest.Cancel()
+				m.ActiveView = types.ViewWorkflows
+				return m, nil
+			}
+			if m.ActiveView == types.ViewWorkflows && m.WorkflowsView.Level() == views.LevelJobs {
+				var subCmd tea.Cmd
+				m.WorkflowsView, subCmd = m.WorkflowsView.Update(msg)
+				return m, subCmd
+			}
 			if m.ActiveView != m.PrevView {
+				m.cancelReads()
 				m.ActiveView = m.PrevView
+				return m, m.reload()
 			}
 			return m, nil
 		}
@@ -257,11 +429,7 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case types.ViewJobLogs:
 		m.LogsView, subCmd = m.LogsView.Update(msg)
 	}
-	if subCmd != nil {
-		cmds = append(cmds, subCmd)
-	}
-
-	return m, tea.Batch(cmds...)
+	return m, subCmd
 }
 
 // ContentHeight calculates the vertical line budget available for child views.
@@ -276,12 +444,7 @@ func (m RootModel) ContentHeight() int {
 // View renders the complete composite screen: header, inner content, and footer.
 func (m RootModel) View() string {
 	header := RenderHeader(m.Repo, m.Viewer, m.ActiveView, m.Width, m.Theme)
-	var footer string
-	if m.CommandBar.Active() {
-		footer = m.CommandBar.View()
-	} else {
-		footer = RenderFooter(m.Client.GetRateLimit(), m.ErrMsg, m.Width, m.Theme)
-	}
+	footer := m.renderFooter(m.Client.GetRateLimit(), m.ErrMsg, m.Width, m.Theme)
 
 	contentHeight := m.ContentHeight()
 
@@ -297,6 +460,9 @@ func (m RootModel) View() string {
 		innerContent = m.LogsView.View()
 	}
 
+	if m.picker != nil {
+		innerContent = m.picker.view(m.Width, contentHeight, m.Theme)
+	}
 	framedContent := lipgloss.Place(
 		m.Width,
 		contentHeight,
@@ -312,4 +478,72 @@ func (m RootModel) View() string {
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Top, header, framedContent, footer)
+}
+
+func (m RootModel) cancelReads() {
+	m.repoCheck.Cancel()
+	m.PRsView.Cancel()
+	m.IssuesView.Cancel()
+	m.WorkflowsView.Cancel()
+	m.logRequest.Cancel()
+	m.labelRequest.Cancel()
+}
+
+func (m RootModel) reload() tea.Cmd {
+	switch m.ActiveView {
+	case types.ViewPRs:
+		return m.PRsView.FetchPRs(m.PRsView.Cursor())
+	case types.ViewIssues:
+		return m.IssuesView.FetchIssues(m.IssuesView.Cursor())
+	case types.ViewWorkflows:
+		return m.WorkflowsView.Reload()
+	}
+	return nil
+}
+
+func (m *RootModel) updateSearch(key tea.KeyMsg) {
+	step := 0
+	switch key.Type {
+	case tea.KeyEsc, tea.KeyEnter:
+		m.searching = false
+		return
+	case tea.KeyDown:
+		step = 1
+	case tea.KeyUp:
+		step = -1
+	case tea.KeyBackspace:
+		if chars := []rune(m.searchQuery); len(chars) > 0 {
+			m.searchQuery = string(chars[:len(chars)-1])
+		}
+	case tea.KeyRunes:
+		m.searchQuery += string(key.Runes)
+	case tea.KeySpace:
+		m.searchQuery += " "
+	default:
+		return
+	}
+	m.searchStatus = ""
+	if m.searchQuery == "" {
+		return
+	}
+	if m.isLabelQuery() {
+		m.searchStatus = "Enter filter all open issues"
+		return
+	}
+	search := m.PRsView.Search
+	switch m.ActiveView {
+	case types.ViewIssues:
+		search = m.IssuesView.Search
+	case types.ViewWorkflows:
+		search = m.WorkflowsView.Search
+	}
+	if search(m.searchQuery, step) {
+		m.searchStatus = "↑↓ matches • Enter select"
+	} else {
+		m.searchStatus = "No matches on this page"
+	}
+}
+
+func (m RootModel) isLabelQuery() bool {
+	return m.ActiveView == types.ViewIssues && strings.HasPrefix(strings.ToLower(m.searchQuery), "label:")
 }

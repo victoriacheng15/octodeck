@@ -25,10 +25,10 @@ func DefaultHelpSections() []HelpSection {
 		{
 			Title: "Navigation (:)",
 			Entries: []HelpEntry{
-				{Command: ":pr, :prs", Desc: "Switch to Pull Requests view"},
-				{Command: ":is, :issues", Desc: "Switch to Issues view"},
-				{Command: ":wf, :workflows", Desc: "Switch to Workflows view"},
-				{Command: ":repo <owner/repo>", Desc: "Switch target repository"},
+				{Command: "1, :pr, :prs", Desc: "Switch to Pull Requests view"},
+				{Command: "2, :is, :issues", Desc: "Switch to Issues view"},
+				{Command: "3, :wf, :workflows", Desc: "Switch to Workflows view"},
+				{Command: ":repo [owner/repo]", Desc: "Browse or switch repositories"},
 			},
 		},
 		{
@@ -52,7 +52,8 @@ func DefaultHelpSections() []HelpSection {
 			Title: "Table Navigation & General",
 			Entries: []HelpEntry{
 				{Command: "↑/↓, j/k", Desc: "Navigate table rows"},
-				{Command: "PgUp/PgDn, b/f", Desc: "Page up / down table"},
+				{Command: "[ / ]", Desc: "Previous / next API page"},
+				{Command: "/, n, N", Desc: "Search logs, next / previous match"},
 				{Command: "r", Desc: "Refresh active view"},
 				{Command: ":", Desc: "Open command bar"},
 				{Command: "?, :help, :h", Desc: "Open this help dialog"},

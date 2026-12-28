@@ -46,7 +46,7 @@ func TestResolveRepo(t *testing.T) {
 		wantErr   bool
 	}{
 		{
-			name:      "standard owner/repo flag",
+			name:      "standard owner/repo name",
 			flag:      "charmbracelet/bubbletea",
 			wantOwner: "charmbracelet",
 			wantName:  "bubbletea",
@@ -123,6 +123,22 @@ func TestCheckAuth(t *testing.T) {
 			}
 			if token != tt.wantToken {
 				t.Errorf("CheckAuth() = %q, want %q", token, tt.wantToken)
+			}
+		})
+	}
+}
+
+func TestLoadWithEnvironmentToken(t *testing.T) {
+	for _, key := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv("GH_TOKEN", "")
+			t.Setenv("GITHUB_TOKEN", "")
+			t.Setenv(key, "test-token")
+			t.Chdir(t.TempDir())
+			t.Setenv("GH_HOST", "github.com")
+			cfg, err := Load()
+			if err != nil || cfg.Repo.Host != "github.com" || cfg.Viewer.Login != "" {
+				t.Fatalf("startup = %+v, %v", cfg, err)
 			}
 		})
 	}

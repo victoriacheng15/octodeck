@@ -46,6 +46,11 @@ type issuesGraphQLResponse struct {
 
 // ListIssues queries open issues with cursor pagination.
 func (c *GitHubClient) ListIssues(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error) {
+	return c.ListIssuesByLabel(ctx, cursor, limit, "")
+}
+
+// ListIssuesByLabel applies the label on GitHub before paginating open issues.
+func (c *GitHubClient) ListIssuesByLabel(ctx context.Context, cursor string, limit int, label string) ([]types.Issue, types.PageInfo, error) {
 	select {
 	case <-ctx.Done():
 		return nil, types.PageInfo{}, ctx.Err()
@@ -56,7 +61,8 @@ func (c *GitHubClient) ListIssues(ctx context.Context, cursor string, limit int)
 		limit = 25
 	}
 
-	cacheKey := fmt.Sprintf("issues:%s:%s:%s:%d", c.repo.Owner, c.repo.Name, cursor, limit)
+	repo := c.repository()
+	cacheKey := fmt.Sprintf("issues:%s:%s:%s:%d:%q", repo.Owner, repo.Name, cursor, limit, label)
 	if cached, ok := c.cache.Get(cacheKey); ok {
 		if res, ok := cached.(struct {
 			Issues   []types.Issue
@@ -66,9 +72,9 @@ func (c *GitHubClient) ListIssues(ctx context.Context, cursor string, limit int)
 		}
 	}
 
-	query := `query ListIssues($owner: String!, $name: String!, $first: Int!, $after: String) {
+	query := `query ListIssues($owner: String!, $name: String!, $first: Int!, $after: String, $labels: [String!]) {
 		repository(owner: $owner, name: $name) {
-			issues(first: $first, after: $after, states: [OPEN], orderBy: {field: CREATED_AT, direction: DESC}) {
+			issues(first: $first, after: $after, labels: $labels, states: [OPEN], orderBy: {field: CREATED_AT, direction: DESC}) {
 				pageInfo {
 					hasNextPage
 					hasPreviousPage
@@ -95,9 +101,12 @@ func (c *GitHubClient) ListIssues(ctx context.Context, cursor string, limit int)
 	}`
 
 	vars := map[string]interface{}{
-		"owner": c.repo.Owner,
-		"name":  c.repo.Name,
+		"owner": repo.Owner,
+		"name":  repo.Name,
 		"first": limit,
+	}
+	if label != "" {
+		vars["labels"] = []string{label}
 	}
 	if cursor != "" {
 		vars["after"] = cursor
