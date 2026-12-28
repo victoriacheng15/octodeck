@@ -8,6 +8,8 @@ import (
 
 // Client defines the contract for communicating with GitHub APIs (GraphQL v4 and REST v3).
 type Client interface {
+	GetPullRequestDetail(context.Context, int) (types.ItemDetail, error)
+	GetIssueDetail(context.Context, int) (types.ItemDetail, error)
 	CheckRepository(context.Context, types.RepoContext) error
 	ListRepositories(context.Context, int) (RepositoryPage, error)
 	ForRepo(types.RepoContext) Client

@@ -9,26 +9,28 @@ import (
 
 // MockClient is an in-memory implementation of Client for unit testing.
 type MockClient struct {
-	CheckRepositoryFn   func(context.Context, types.RepoContext) error
-	ListIssuesByLabelFn func(context.Context, string, int, string) ([]types.Issue, types.PageInfo, error)
-	ListRepositoriesFn  func(context.Context, int) (RepositoryPage, error)
-	RunsPageFn          func(context.Context, string, int, int) ([]types.WorkflowRun, int, error)
-	JobsPageFn          func(context.Context, int64, int) ([]types.Job, int, error)
-	ListLabelsFn        func(context.Context, int) ([]string, []string, error)
-	SetLabelsFn         func(context.Context, int, []string) error
-	ViewerFn            func(ctx context.Context) (types.Viewer, error)
-	ListPRsFn           func(ctx context.Context, cursor string, limit int) ([]types.PullRequest, types.PageInfo, error)
-	ListIssuesFn        func(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error)
-	ListWorkflowRunsFn  func(ctx context.Context, commitSHA string, limit int) ([]types.WorkflowRun, error)
-	ListWorkflowJobsFn  func(ctx context.Context, runID int64) ([]types.Job, error)
-	GetJobLogsFn        func(ctx context.Context, jobID int64, maxBytes int64) (string, error)
-	AssignToSelfFn      func(ctx context.Context, assignableID string, viewerID string) error
-	ApprovePRFn         func(ctx context.Context, prID string) error
-	CloseItemFn         func(ctx context.Context, id string, isPR bool) error
-	RerunFailedJobsFn   func(ctx context.Context, runID int64) error
-	CancelWorkflowFn    func(ctx context.Context, runID int64) error
-	RateLimit           types.RateLimit
-	Repo                types.RepoContext
+	GetIssueDetailFn       func(context.Context, int) (types.ItemDetail, error)
+	GetPullRequestDetailFn func(context.Context, int) (types.ItemDetail, error)
+	CheckRepositoryFn      func(context.Context, types.RepoContext) error
+	ListIssuesByLabelFn    func(context.Context, string, int, string) ([]types.Issue, types.PageInfo, error)
+	ListRepositoriesFn     func(context.Context, int) (RepositoryPage, error)
+	RunsPageFn             func(context.Context, string, int, int) ([]types.WorkflowRun, int, error)
+	JobsPageFn             func(context.Context, int64, int) ([]types.Job, int, error)
+	ListLabelsFn           func(context.Context, int) ([]string, []string, error)
+	SetLabelsFn            func(context.Context, int, []string) error
+	ViewerFn               func(ctx context.Context) (types.Viewer, error)
+	ListPRsFn              func(ctx context.Context, cursor string, limit int) ([]types.PullRequest, types.PageInfo, error)
+	ListIssuesFn           func(ctx context.Context, cursor string, limit int) ([]types.Issue, types.PageInfo, error)
+	ListWorkflowRunsFn     func(ctx context.Context, commitSHA string, limit int) ([]types.WorkflowRun, error)
+	ListWorkflowJobsFn     func(ctx context.Context, runID int64) ([]types.Job, error)
+	GetJobLogsFn           func(ctx context.Context, jobID int64, maxBytes int64) (string, error)
+	AssignToSelfFn         func(ctx context.Context, assignableID string, viewerID string) error
+	ApprovePRFn            func(ctx context.Context, prID string) error
+	CloseItemFn            func(ctx context.Context, id string, isPR bool) error
+	RerunFailedJobsFn      func(ctx context.Context, runID int64) error
+	CancelWorkflowFn       func(ctx context.Context, runID int64) error
+	RateLimit              types.RateLimit
+	Repo                   types.RepoContext
 }
 
 var _ Client = (*MockClient)(nil)

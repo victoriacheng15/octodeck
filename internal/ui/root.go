@@ -13,6 +13,8 @@ import (
 
 // RootModel is the top-level application model managing the active view, layout dimensions, and global keybindings.
 type RootModel struct {
+	detail                    *views.DetailModel
+	detailRequest             views.Request
 	repoCheck                 views.Request
 	picker                    *repoPicker
 	Client                    api.Client
@@ -152,6 +154,15 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case detailLoaded:
+		if msg.ctx.Err() == nil && m.detail != nil {
+			if msg.err != nil {
+				m.detail.Err = msg.err
+			} else {
+				m.detail.SetDetail(msg.item)
+			}
+		}
+		return m, nil
 	case openRepositories:
 		m.repoCheck.Cancel()
 		cmd := m.openRepositories()
@@ -182,6 +193,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.IssuesView.SetDimensions(m.Width, contentHeight)
 		m.WorkflowsView.SetDimensions(m.Width, contentHeight)
 		m.LogsView.SetDimensions(m.Width, contentHeight)
+		if m.detail != nil {
+			m.detail.SetDimensions(m.Width, contentHeight)
+		}
 		m.LabelModal.SetDimensions(m.Width, contentHeight)
 		m.HelpModal.SetDimensions(m.Width, contentHeight)
 		return m, nil
@@ -348,6 +362,25 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.pickerKey(msg)
 		}
+		if m.detail != nil {
+			switch msg.String() {
+			case "esc":
+				m.closeDetail()
+				return m, nil
+			case "o":
+				return m, m.openDetailInBrowser()
+			case "r":
+				cmd := m.openDetail()
+				return m, cmd
+			case "1", "2", "3", ":", "?", "q", "ctrl+c":
+			default:
+				return m, m.detail.Update(msg)
+			}
+		}
+		if msg.Type == tea.KeyEnter && !m.searching && (m.ActiveView == types.ViewPRs || m.ActiveView == types.ViewIssues) {
+			cmd := m.openDetail()
+			return m, cmd
+		}
 		if m.searching && msg.Type != tea.KeyCtrlC {
 			if msg.Type == tea.KeyEnter && m.isLabelQuery() {
 				label := strings.Trim(strings.TrimSpace(m.searchQuery[len("label:"):]), `"`)
@@ -464,6 +497,10 @@ func (m RootModel) View() string {
 		innerContent = m.LogsView.View()
 	}
 
+	if m.detail != nil {
+		innerContent = m.detail.View()
+		pageNumber = ""
+	}
 	if m.picker != nil {
 		innerContent = m.picker.view(m.Width, contentHeight, m.Theme)
 	}
@@ -490,7 +527,8 @@ func (m RootModel) View() string {
 	return lipgloss.JoinVertical(lipgloss.Top, header, shortcuts, framedContent)
 }
 
-func (m RootModel) cancelReads() {
+func (m *RootModel) cancelReads() {
+	m.closeDetail()
 	m.repoCheck.Cancel()
 	m.PRsView.Cancel()
 	m.IssuesView.Cancel()
